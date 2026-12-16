@@ -212,25 +212,30 @@ func _run_screenshot_capture() -> void:
 
 	# 1. Altrieds Hub
 	await get_tree().create_timer(0.65).timeout
-	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+	await get_tree().process_frame
 	_save_shot(sdir + "/01_altrieds_hub.png")
 
 	# 2. 10-Socket Auracite Rig UI
 	_hub_ui.open_tab(1)
 	await get_tree().create_timer(0.25).timeout
-	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+	await get_tree().process_frame
 	_save_shot(sdir + "/02_auracite_rig_ui.png")
 	_hub_ui.close_hub()
 
 	# 3. Quarry Zone 1 Combat (Bow, Storm Arc, Touch + Controller HUD)
 	_enter_expedition()
-	await get_tree().create_timer(0.55).timeout
+	_player.global_position = Vector3(0.0, 0.2, 0.5)
+	_camera_rig.snap_to_target()
+	await get_tree().create_timer(0.45).timeout
 	_player.scripted_aim = Vector3(0.0, 0.0, -1.0)
 	_player.fire_bow(true)
 	await get_tree().create_timer(0.22).timeout
 	_player.cast_glove_spell(1)  # Storm Arc
 	await get_tree().create_timer(0.16).timeout
-	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+	await get_tree().process_frame
 	_save_shot(sdir + "/03_quarry_zone1_combat.png")
 
 	# Verify dedicated Dagger action, Hold-to-Lock-On, and D-Pad Quick Item
@@ -258,24 +263,39 @@ func _run_screenshot_capture() -> void:
 	if _player.use_quick_item("up"):
 		print("QUICK_ITEM_OK")
 
-	# 4. Zone 2 Broken Terraces Traversal (Double Jump + High-Contrast Drop Shadow!)
+	# 4. Zone 3 Broken Terraces Chasm Traversal (Double Jump + Drop Shadow + Wall-Bounce Rune)
+	_expedition_node._zone2_started = true
+	_combat_hud.update_objective("Zone 3 — Broken Terraces: Cross the Chasm & Wall-Bounce Ledge")
 	_player.scripted_aim = Vector3.ZERO
-	_player.global_position = Vector3(0.0, 0.6, -18.5)
+	_player.global_position = Vector3(0.0, 2.0, -75.2)
 	_camera_rig.snap_to_target()
 	_player.scripted_move = Vector3(0.0, 0.0, -1.0)
 	_player.try_jump(Vector3(0.0, 0.0, -1.0))
 	await get_tree().create_timer(0.26).timeout
-	_player.try_jump(Vector3(0.0, 0.0, -1.0))  # Double jump front somersault over collapsed bridge gap
-	await get_tree().create_timer(0.14).timeout
-	await RenderingServer.frame_post_draw
+	_player.try_jump(Vector3(0.0, 0.0, -1.0))
+	await get_tree().create_timer(0.16).timeout
+	await get_tree().process_frame
+	await get_tree().process_frame
 	_save_shot(sdir + "/04_zone2_traversal_doublejump.png")
 	_player.scripted_move = Vector3.ZERO
 
-	# 5. Zone 3 Multi-Phase Boss Fight (Phase 2 Shockwave + Pillar Occlusion)
-	_player.global_position = Vector3(0.0, 0.2, -46.5)
+	# 10. Zone 4 Auracite Mineworks & Captain Varkas Mini-Boss
+	_player.global_position = Vector3(0.0, 4.4, -121.0)
+	_camera_rig.snap_to_target()
+	_expedition_node.start_zone4_encounter()
+	await get_tree().create_timer(0.45).timeout
+	_player.scripted_aim = Vector3(0.0, 0.0, -1.0)
+	_player.fire_bow(true)
+	await get_tree().create_timer(0.14).timeout
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_save_shot(sdir + "/10_zone4_mineworks_captain.png")
+
+	# 5. Zone 6 Sunken Obsidian Basin Multi-Phase Boss Fight (Phase 2 Shockwave + Pillars)
+	_player.global_position = Vector3(2.8, -0.9, -187.0)
 	_camera_rig.snap_to_target()
 	_expedition_node.start_boss_encounter()
-	await get_tree().create_timer(0.25).timeout
+	await get_tree().create_timer(0.20).timeout
 	var boss: RidgeStalkerBoss = null
 	for child in _expedition_node.get_node("ExpeditionEnemies").get_children():
 		if child is RidgeStalkerBoss:
@@ -283,11 +303,14 @@ func _run_screenshot_capture() -> void:
 			break
 	if boss != null:
 		boss.take_damage(310.0, 40.0, Vector3.ZERO, "blaze", true)  # Trigger Phase 2!
-		await get_tree().create_timer(0.75).timeout
+		await get_tree().create_timer(0.20).timeout
+		boss.global_position = Vector3(-1.2, -1.2, -191.5)
+		boss.state = RidgeStalkerBoss.BossState.CHASE
 		boss._emit_ground_shockwave(boss.global_position)
 		_player.try_jump()
-		await get_tree().create_timer(0.22).timeout
-		await RenderingServer.frame_post_draw
+		await get_tree().create_timer(0.26).timeout
+		await get_tree().process_frame
+		await get_tree().process_frame
 		_save_shot(sdir + "/05_boss_phase2_shockwave.png")
 
 	# 6. Rank D Promotion + Risky Crystal Fusion Hub
@@ -297,7 +320,8 @@ func _run_screenshot_capture() -> void:
 	await get_tree().create_timer(0.25).timeout
 	_hub_ui.open_tab(2)
 	await get_tree().create_timer(0.25).timeout
-	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+	await get_tree().process_frame
 	_save_shot(sdir + "/06_rank_d_fusion_hub.png")
 	_hub_ui.close_hub()
 
@@ -315,7 +339,8 @@ func _run_screenshot_capture() -> void:
 	_player.bow_cooldown = 9.0
 	_player.touch_bow_charging = true
 	await get_tree().create_timer(0.42).timeout
-	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+	await get_tree().process_frame
 	_save_shot(sdir + "/07_elunala_closeup_bow.png")
 
 	_player.touch_bow_charging = false
@@ -323,7 +348,8 @@ func _run_screenshot_capture() -> void:
 	_player.dagger_cooldown = 0.0
 	_player.trigger_dagger_defense()
 	await get_tree().create_timer(0.18).timeout
-	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+	await get_tree().process_frame
 	_save_shot(sdir + "/08_elunala_closeup_dagger.png")
 
 	# 9. Close-up Athletic Running Gait Inspection (3/4 Side Profile to verify forward lean)

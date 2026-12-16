@@ -21,6 +21,8 @@ var coin_drop := 18
 var shard_drop := 0
 var knockback_resist := 0.1
 var damage_reduction := 0.0  # e.g. Ether-Clad Plating in Boss Phase 2
+var hp_bar_height := 2.25
+var show_mini_hp_bar := true
 
 var target_player: Node3D = null
 var _knockback := Vector3.ZERO
@@ -33,6 +35,8 @@ var _base_mats: Array[Material] = []
 var _flash_mat: StandardMaterial3D = null
 var _telegraph_ring: MeshInstance3D = null
 var _danger_signaled := false
+var _hp_bar_root: Node3D = null
+var _hp_bar_fill: MeshInstance3D = null
 
 
 func _ready() -> void:
@@ -51,6 +55,9 @@ func _ready() -> void:
 	ds.base_radius = 0.65
 	add_child(ds)
 
+	if show_mini_hp_bar:
+		_build_mini_hp_bar()
+
 
 func _register_mesh(mi: MeshInstance3D, mat: Material) -> void:
 	mi.material_override = mat
@@ -67,6 +74,14 @@ func _set_melee_danger(on: bool) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if hp <= 0.0:
+		return
+
+	if _hp_bar_root != null and _hp_bar_root.visible:
+		var cam := get_viewport().get_camera_3d()
+		if cam != null:
+			_hp_bar_root.global_basis = cam.global_basis
+
 	if _hit_flash_timer > 0.0:
 		_hit_flash_timer -= delta
 		if _hit_flash_timer <= 0.0:
@@ -77,6 +92,7 @@ func _physics_process(delta: float) -> void:
 	if _scorch_timer > 0.0:
 		_scorch_timer -= delta
 		hp -= 6.5 * delta
+		_update_mini_hp_bar()
 		if hp <= 0.0:
 			_die()
 			return
@@ -140,6 +156,7 @@ func take_damage(amount: float, posture_amt: float, impulse: Vector3, element: S
 		if is_instance_valid(mi):
 			mi.material_override = _flash_mat
 
+	_update_mini_hp_bar()
 	damaged.emit(final_dmg, element, is_crit or stagger_timer > 0.0, global_position + Vector3(0.0, 1.35, 0.0))
 
 	if hp <= 0.0:
@@ -150,3 +167,49 @@ func _die() -> void:
 	_set_melee_danger(false)
 	died.emit(self, global_position, coin_drop, shard_drop)
 	queue_free()
+
+
+func _build_mini_hp_bar() -> void:
+	_hp_bar_root = Node3D.new()
+	_hp_bar_root.position = Vector3(0.0, hp_bar_height, 0.0)
+	_hp_bar_root.visible = false
+	add_child(_hp_bar_root)
+
+	var bg := MeshInstance3D.new()
+	var bgm := QuadMesh.new()
+	bgm.size = Vector2(1.16, 0.15)
+	bg.mesh = bgm
+	var bg_mat := StandardMaterial3D.new()
+	bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bg_mat.no_depth_test = true
+	bg_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bg_mat.albedo_color = Color(0.08, 0.07, 0.10, 0.86)
+	bg_mat.render_priority = 1
+	bg.material_override = bg_mat
+	_hp_bar_root.add_child(bg)
+
+	_hp_bar_fill = MeshInstance3D.new()
+	var fm := QuadMesh.new()
+	fm.size = Vector2(1.08, 0.09)
+	_hp_bar_fill.mesh = fm
+	var fmat := StandardMaterial3D.new()
+	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fmat.no_depth_test = true
+	fmat.albedo_color = Color(0.92, 0.24, 0.22)
+	fmat.render_priority = 2
+	_hp_bar_fill.material_override = fmat
+	_hp_bar_fill.position = Vector3(0.0, 0.0, 0.005)
+	_hp_bar_root.add_child(_hp_bar_fill)
+
+
+func _update_mini_hp_bar() -> void:
+	if not show_mini_hp_bar or _hp_bar_root == null or _hp_bar_fill == null:
+		return
+	_hp_bar_root.position.y = hp_bar_height
+	if hp <= 0.0 or hp >= max_hp - 0.5:
+		_hp_bar_root.visible = false
+		return
+	_hp_bar_root.visible = true
+	var ratio := clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
+	_hp_bar_fill.scale.x = ratio
+	_hp_bar_fill.position.x = -0.54 * (1.0 - ratio)

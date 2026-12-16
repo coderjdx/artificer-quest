@@ -28,6 +28,9 @@ var _anim_t := 0.0
 
 
 func setup_boss(pos: Vector3, player_ref: Node3D, center: Vector3, terraces: Array[Vector3]) -> void:
+	show_mini_hp_bar = false
+	if _hp_bar_root != null:
+		_hp_bar_root.visible = false
 	display_name = "Blight-Scaled Ridge-Stalker"
 	target_player = player_ref
 	_arena_center = center
@@ -314,7 +317,7 @@ func _emit_ground_shockwave(origin: Vector3) -> void:
 	mat.emission_energy_multiplier = 3.6
 	ring.material_override = mat
 	parent.add_child(ring)
-	ring.global_position = Vector3(origin.x, 0.22, origin.z)
+	ring.global_position = Vector3(origin.x, origin.y + 0.22, origin.z)
 	ring.scale = Vector3(1.0, 0.6, 1.0)
 
 	# Expanding wave damage check over 0.8s (avoidable via Double Jump / Wall Bounce / Gale-Step)
@@ -323,7 +326,7 @@ func _emit_ground_shockwave(origin: Vector3) -> void:
 		ring.scale = Vector3(r, 0.65, r)
 		if target_player != null and is_instance_valid(target_player):
 			var d := Vector2(target_player.global_position.x - origin.x, target_player.global_position.z - origin.z).length()
-			if absf(d - r) < 0.95 and target_player.global_position.y < 1.05:
+			if absf(d - r) < 0.95 and target_player.global_position.y < origin.y + 1.05:
 				target_player.take_damage(26.0, Vector3(0.0, 0.0, 0.0))
 	, 1.2, 14.0, 0.85)
 	tw.tween_property(mat, "albedo_color:a", 0.0, 0.18)
@@ -364,7 +367,7 @@ func _spawn_floor_telegraph(pos: Vector3, sz: Vector3, col: Color, dur: float, d
 	mat.emission_energy_multiplier = 2.4
 	mi.material_override = mat
 	parent.add_child(mi)
-	mi.global_position = Vector3(pos.x, 0.08, pos.z)
+	mi.global_position = Vector3(pos.x, _arena_center.y + 0.08, pos.z)
 	if not detonate:
 		mi.rotation.y = atan2(-_charge_dir.x, -_charge_dir.z)
 
@@ -373,7 +376,7 @@ func _spawn_floor_telegraph(pos: Vector3, sz: Vector3, col: Color, dur: float, d
 	tw.tween_callback(func() -> void:
 		if detonate and target_player != null and is_instance_valid(target_player):
 			var d := Vector2(target_player.global_position.x - pos.x, target_player.global_position.z - pos.z).length()
-			if d <= sz.x * 0.55 and target_player.global_position.y < 1.2:
+			if d <= sz.x * 0.55 and target_player.global_position.y < _arena_center.y + 1.2:
 				target_player.take_damage(24.0, Vector3.ZERO)
 		mi.queue_free()
 	)

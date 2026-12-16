@@ -39,7 +39,14 @@ Or open in Godot Editor:
 | Menu / Pause | — | `+` (Plus) | `Esc` |
 
 ## Prototype Highlights
-- **Elunala Lumina (`ElunalaKit` on `ArtificerController`)**: Double Jump, 2× Wall Bounce, high-contrast ground drop-shadow, and dynamic camera occlusion fading on walls & pillars.
+- **Elunala Lumina (`ElunalaKit` on `ArtificerController`)**: Double Jump, 2× Wall Bounce, high-contrast ground drop-shadow, forward sprint lean, and dynamic camera occlusion fading on walls & pillars.
 - **10-Socket Auracite Rig & Combat Loop**: Segmented Ether Cells, Conduit Heat (`80–99%` Overcharge window, `100%` 3.0s Thermal Overload lockout), and 12 dynamic `Element × Attack` Weapon Ultimates.
-- **Altrieds Hub & Guild Progression**: Guild Board, Smith Torin (`+` Reinforcement & Rank D Risky Crystal Fusion), Merchant Lira (Buy/Sell), and Tavern Bram (Rank D Dice Wager).
-- **Contract: The Quarry Ridge-Stalker**: 3-zone expedition culminating in the 3-phase **Blight-Scaled Ridge-Stalker** boss battle.
+- **Altrieds Hub & Guild Progression**: Triplanar PBR flagstone terrace framed by stratified mountain cliffs, Guild Board, Smith Torin (`+` Reinforcement & Rank D Risky Crystal Fusion), Merchant Lira (Buy/Sell), and Tavern Bram (Rank D Dice Wager).
+- **6-Zone Expanded Contract: The Quarry Ridge-Stalker (~216m)**:
+  - **Zone 1 (Ambushed Supply Road)**: Overturned supply carts, lantern posts, & road ambush (Scavengers, Hounds, Arbalest).
+  - **Zone 2 (Timber Excavation Yards)**: Quarry climb ramp, rail spur, optional **Supply Cache** alcove (`+35 Coins` & `Frost-Tuned Lv.1`), & 2 combat waves with a heavy **Quarry Bruiser**.
+  - **Zone 3 (Broken Terraces Chasm)**: Mossy stepping islands, plank bridges, **Wall-Bounce Rune** monolith leading to an optional **Elevated `+1 Bow` Chest**, Arbalest overwatch, & Fall-Rescue.
+  - **Zone 4 (Auracite Mineworks)**: Dual mine-rail tracks, glowing Auracite crystal clusters, and **Mini-Boss Scavenger Captain Varkas** with his elite crew.
+  - **Zone 5 (Obsidian Descent & Rest Brazier)**: Switchback descent overlook with a **Field Rest Brazier** (`100% HP` & Quick Item refill).
+  - **Zone 6 (Sunken Obsidian Basin)**: Fractured obsidian crater with wall-bounce terraces, destructible cover pillars, and the 3-phase **Blight-Scaled Ridge-Stalker** boss battle.
+- **Procedural Triplanar PBR Terrain (`TerrainKit`)**: 7 tileable `512×512` `albedo` + `normal` + `roughness` texture sets (`flagstone`, `slate_ground`, `cliff_rock`, `moss_terrace`, `timber_wood`, `wallbounce_rune`, `basin_obsidian`) plus floating mini HP bars and 5 distinct enemy archetypes.

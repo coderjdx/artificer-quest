@@ -96,20 +96,17 @@ func _setup_sky_and_moon() -> void:
 
 
 func _build_terrace_platform() -> void:
-	var concrete_mat := StandardMaterial3D.new()
-	concrete_mat.albedo_color = Color(0.42, 0.43, 0.45)
-	concrete_mat.roughness = 0.86
-
+	var concrete_mat := TerrainKit.make_pbr_mat("flagstone", 0.24, Color(0.95, 0.94, 0.90))
+	var border_mat := TerrainKit.make_pbr_mat("slate_ground", 0.22, Color(0.86, 0.88, 0.92))
 	var trim_mat := StandardMaterial3D.new()
 	trim_mat.albedo_color = Color(0.58, 0.46, 0.24)
-	trim_mat.metallic = 0.25
-	trim_mat.roughness = 0.78
+	trim_mat.metallic = 0.30
+	trim_mat.roughness = 0.68
 
-	var mountain_mat := StandardMaterial3D.new()
-	mountain_mat.albedo_color = Color(0.28, 0.26, 0.25)
-	mountain_mat.roughness = 0.92
+	var mountain_mat := TerrainKit.make_pbr_mat("cliff_rock", 0.18, Color(0.92, 0.88, 0.86))
+	var wood_mat := TerrainKit.make_pbr_mat("timber_wood", 0.35, Color(0.95, 0.90, 0.84))
 
-	# Main concrete ring terrace platform
+	# Main flagstone terrace platform
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
 	add_child(body)
@@ -133,6 +130,18 @@ func _build_terrace_platform() -> void:
 	floor_mi.position = Vector3(0.0, -0.8, 0.0)
 	body.add_child(floor_mi)
 
+	# Outer stone coping ring
+	var ring_mi := MeshInstance3D.new()
+	var rmesh := CylinderMesh.new()
+	rmesh.top_radius = 15.85
+	rmesh.bottom_radius = 15.65
+	rmesh.height = 0.24
+	rmesh.radial_segments = 48
+	ring_mi.mesh = rmesh
+	ring_mi.material_override = border_mat
+	ring_mi.position = Vector3(0.0, -0.06, 0.0)
+	body.add_child(ring_mi)
+
 	# Central golden auracite workshop inlay
 	var inlay := MeshInstance3D.new()
 	var imesh := CylinderMesh.new()
@@ -144,30 +153,21 @@ func _build_terrace_platform() -> void:
 	inlay.position = Vector3(0.0, 0.01, 0.0)
 	body.add_child(inlay)
 
-	# Mountain cliff core rising along north edge (Altrieds exterior mountain slope)
-	var cliff := MeshInstance3D.new()
-	var cbox := BoxMesh.new()
-	cbox.size = Vector3(24.0, 14.0, 8.0)
-	cliff.mesh = cbox
-	cliff.material_override = mountain_mat
-	cliff.position = Vector3(0.0, 6.0, -17.0)
-	add_child(cliff)
+	# Stratified mountain cliffs rising along north edge (Altrieds exterior mountain slope)
+	TerrainKit.add_cliff_wall(self, Vector3(0.0, 5.5, -18.5), Vector3(32.0, 12.0, 7.0), mountain_mat, 0.0, 3)
+	TerrainKit.add_cliff_wall(self, Vector3(-13.5, 4.2, -13.0), Vector3(11.0, 9.0, 6.0), mountain_mat, 0.45, 2)
+	TerrainKit.add_cliff_wall(self, Vector3(13.5, 4.2, -13.0), Vector3(11.0, 9.0, 6.0), mountain_mat, -0.45, 2)
+
+	# Warm guildhouse lantern posts framing northern edge
+	TerrainKit.add_lantern_post(self, Vector3(-3.8, 0.0, -11.4), wood_mat, Color(1.0, 0.78, 0.36), true)
+	TerrainKit.add_lantern_post(self, Vector3(3.8, 0.0, -11.4), wood_mat, Color(1.0, 0.78, 0.36), true)
 
 	# Boundary walls around platform rim (some occludable front pillars)
 	for i in 16:
 		var ang := TAU * float(i) / 16.0
 		var p := Vector3(cos(ang) * 14.8, 0.0, sin(ang) * 14.8)
-		var post := MeshInstance3D.new()
-		var pbox := BoxMesh.new()
-		pbox.size = Vector3(1.1, 2.6 if (i % 2 == 0) else 1.2, 1.1)
-		post.mesh = pbox
-		var pmat := StandardMaterial3D.new()
-		pmat.albedo_color = Color(0.46, 0.47, 0.50)
-		post.material_override = pmat
-		post.position = Vector3(p.x, pbox.size.y * 0.5, p.z)
-		if p.z > 4.0 or p.x > 4.0:
-			post.add_to_group("occludable")
-		add_child(post)
+		var post_h := 2.7 if (i % 2 == 0) else 1.2
+		TerrainKit.add_ruin_pillar(self, p, post_h, border_mat, p.z > 4.0 or p.x > 4.0, (i % 2 != 0))
 
 		var wcol := CollisionShape3D.new()
 		var wb := BoxShape3D.new()
