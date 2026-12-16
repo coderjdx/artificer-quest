@@ -43,12 +43,17 @@ func close_hub() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
-	if event.is_action_pressed("pause") or (event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_B and event.pressed):
+	if event.is_action_pressed("pause") or (event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_A and event.pressed):
 		close_hub()
 		get_viewport().set_input_as_handled()
 	elif event is InputEventJoypadButton and event.pressed:
 		var jb := event as InputEventJoypadButton
-		if jb.button_index == JOY_BUTTON_LEFT_SHOULDER:
+		if jb.button_index == JOY_BUTTON_B:
+			var foc := get_viewport().gui_get_focus_owner()
+			if foc is BaseButton:
+				(foc as BaseButton).pressed.emit()
+				get_viewport().set_input_as_handled()
+		elif jb.button_index == JOY_BUTTON_LEFT_SHOULDER:
 			open_tab((_current_tab + 4) % 5)
 			get_viewport().set_input_as_handled()
 		elif jb.button_index == JOY_BUTTON_RIGHT_SHOULDER:

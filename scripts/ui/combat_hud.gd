@@ -12,6 +12,7 @@ class_name CombatHUD
 signal pause_toggled
 signal return_to_hub_requested
 signal retry_expedition_requested
+signal quick_item_requested(dir_key: String)
 
 var touch_controls: TouchControls = null
 
@@ -42,6 +43,8 @@ var _pause_panel: Control
 var _end_panel: Control
 var _end_title: Label
 var _end_desc: Label
+var _items_panel: PanelContainer
+var _item_btns: Dictionary = {}
 
 var _cam_ref: Camera3D = null
 var _active_dmg: Array[Dictionary] = []
@@ -58,6 +61,8 @@ func set_camera(cam: Camera3D) -> void:
 
 func set_hud_mode(in_expedition: bool) -> void:
 	_hp_bar.get_parent().get_parent().visible = in_expedition
+	if _items_panel != null:
+		_items_panel.visible = in_expedition
 	if not in_expedition:
 		_boss_panel.visible = false
 	touch_controls.refresh_skill_labels()
@@ -108,7 +113,20 @@ func update_player_stats(p: ArtificerController) -> void:
 	var ult := AuraciteDB.get_ultimate_info(GameState.sockets["bow_element"], GameState.sockets["bow_attack"])
 	_ult_lbl.text = "ULTIMATE (%s): %d%%" % [ult["name"], int(round(p.ultimate_charge))]
 	_wealth_lbl.text = "%s  |  %d Coin  |  %d Shards" % [GameState.get_rank_label(), GameState.coins, GameState.auracite_shards]
+	_refresh_quick_items_bar()
 	touch_controls.refresh_skill_labels()
+
+
+func _refresh_quick_items_bar() -> void:
+	var glyphs := {"up": "D-UP/5", "right": "D-RT/8", "down": "D-DN/6"}
+	for k in ["up", "right", "down"]:
+		if not _item_btns.has(k):
+			continue
+		var item: Dictionary = GameState.quick_items.get(k, {})
+		var cnt: int = int(item.get("count", 0))
+		var b: Button = _item_btns[k]
+		b.text = "[%s]\n%s x%d" % [glyphs[k], item.get("short", ""), cnt]
+		b.disabled = (cnt <= 0)
 
 
 func update_boss(hp: float, max_hp: float, posture: float, max_posture: float, phase: int, plating: bool, staggered: bool) -> void:
@@ -374,6 +392,29 @@ func _build_ui() -> void:
 	_boss_state_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_boss_state_lbl.add_theme_font_size_override("font_size", 11)
 	bv.add_child(_boss_state_lbl)
+
+	# --- Bottom-Left-Center D-Pad Quick Items Bar ---
+	_items_panel = PanelContainer.new()
+	_items_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_items_panel.offset_left = 240
+	_items_panel.offset_top = -64
+	_items_panel.offset_right = 560
+	_items_panel.offset_bottom = -14
+	_items_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.08, 0.10, 0.14, 0.86), Color(0.84, 0.66, 0.30), 2, 8))
+	_hud_group.add_child(_items_panel)
+
+	var qbox := HBoxContainer.new()
+	qbox.add_theme_constant_override("separation", 6)
+	_items_panel.add_child(qbox)
+	for k in ["up", "right", "down"]:
+		var qb := Button.new()
+		qb.custom_minimum_size = Vector2(96, 38)
+		qb.focus_mode = Control.FOCUS_NONE
+		qb.add_theme_font_size_override("font_size", 10)
+		var dir_k: String = k
+		qb.pressed.connect(func() -> void: quick_item_requested.emit(dir_k))
+		qbox.add_child(qb)
+		_item_btns[k] = qb
 
 	# --- Floating Announcement Banner ---
 	_banner_lbl = Label.new()

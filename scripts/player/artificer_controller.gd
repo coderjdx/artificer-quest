@@ -15,6 +15,7 @@ signal died
 
 const GRAVITY := 24.5
 const MELEE_RANGE := 3.6
+const CHORD_WINDOW := 0.065
 
 var kit: CharacterKit = null
 var camera_rig: IsometricCamera = null
@@ -55,10 +56,14 @@ var touch_move_vec := Vector2.ZERO
 var touch_aim_vec := Vector2.ZERO
 var touch_aim_active := false
 var touch_bow_charging := false
+var touch_lock_on := false
 var scripted_move := Vector3.ZERO
 var scripted_aim := Vector3.ZERO
-var _attack_held_prev := false
-var _attack_consumed_by_dagger := false
+var locked_target: Node3D = null
+var _lock_reticle: MeshInstance3D = null
+var _chord_pending_slot := -1
+var _chord_timer := 0.0
+var _chord_ult_consumed := false
 
 # Rig & Animation
 var _model_pivot: Node3D = null
@@ -444,13 +449,27 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
-	# 4. Aiming (Touch aim drag > Gamepad Right Stick > Character Facing / Movement Direction)
+	# 4. Aiming (Scripted > Lock-On > Touch aim drag > Gamepad Right Stick > Character Facing)
+	var lock_held := combat_enabled and (Input.is_action_pressed("lock_on") or touch_lock_on)
+	if lock_held:
+		var target_invalid := (locked_target == null or not is_instance_valid(locked_target) or (locked_target is EnemyBase and (locked_target as EnemyBase).hp <= 0.0) or global_position.distance_to(locked_target.global_position) > 22.0)
+		if target_invalid:
+			locked_target = _find_nearest_enemy(18.0)
+	else:
+		locked_target = null
+	_update_lock_reticle(delta)
+
 	var pad_aim := Vector2(
 		Input.get_axis("aim_left", "aim_right"),
 		Input.get_axis("aim_up", "aim_down")
 	)
 	if scripted_aim.length_squared() > 0.01:
 		_aim_dir = Vector3(scripted_aim.x, 0.0, scripted_aim.z).normalized()
+	elif locked_target != null:
+		var to_lock := locked_target.global_position - global_position
+		to_lock.y = 0.0
+		if to_lock.length_squared() > 0.01:
+			_aim_dir = to_lock.normalized()
 	elif touch_aim_active and touch_aim_vec.length() > 0.12:
 		_aim_dir = (iso_right * touch_aim_vec.x - iso_fwd * touch_aim_vec.y).normalized()
 	elif pad_aim.length() > 0.24:
@@ -461,50 +480,78 @@ func _physics_process(delta: float) -> void:
 	var desired_yaw := atan2(-_aim_dir.x, -_aim_dir.z)
 	_model_pivot.rotation.y = lerp_angle(_model_pivot.rotation.y, desired_yaw, minf(1.0, delta * 15.0))
 
-	# 5. Combat Actions (Keyboard / Gamepad / Touch — fires along character facing direction)
-	if combat_enabled:
-		var attack_held := Input.is_action_pressed("bow_fire") or touch_bow_charging
-		var attack_just_pressed := attack_held and not _attack_held_prev
-		_attack_held_prev = attack_held
+	# 5. Interact First (Priority A over Boots when standing inside a prompt)
+	var interacted_now := false
+	if Input.is_action_just_pressed("interact") and _nearby_interactable != null:
+		if _nearby_interactable.has_method("interact"):
+			_nearby_interactable.interact(self)
+			interacted_now = true
 
-		if attack_just_pressed and has_enemy_in_melee_range():
-			trigger_melee_dagger_attack()
-			_attack_consumed_by_dagger = true
+	# 6. Combat Actions (Nintendo Switch / 1:1 Keyboard / Touch)
+	if combat_enabled:
+		var bow_held := Input.is_action_pressed("bow_fire") or touch_bow_charging
+		if bow_held:
+			if not is_charging_bow:
+				is_charging_bow = true
+				charge_hold_time = 0.0
+			charge_hold_time += delta
+			if bow_cooldown <= 0.0 and charge_hold_time >= 0.48:
+				fire_bow(true)
+				charge_hold_time = 0.0
+		elif is_charging_bow:
+			var full_draw := charge_hold_time >= 0.34
 			is_charging_bow = false
 			charge_hold_time = 0.0
-		elif attack_held:
-			if not _attack_consumed_by_dagger:
-				if not is_charging_bow:
-					is_charging_bow = true
-					charge_hold_time = 0.0
-				charge_hold_time += delta
-				if bow_cooldown <= 0.0 and charge_hold_time >= 0.48:
-					fire_bow(true)
-					charge_hold_time = 0.0
-		else:
-			_attack_consumed_by_dagger = false
-			if is_charging_bow:
-				var full_draw := charge_hold_time >= 0.34
-				is_charging_bow = false
-				charge_hold_time = 0.0
-				if bow_cooldown <= 0.0:
-					fire_bow(full_draw)
+			if bow_cooldown <= 0.0:
+				fire_bow(full_draw)
 
-		if Input.is_action_just_pressed("boot_skill"):
+		if Input.is_action_just_pressed("dagger_defense"):
+			trigger_dagger_action()
+		if not interacted_now and Input.is_action_just_pressed("boot_skill"):
 			trigger_boot_skill()
-		if Input.is_action_just_pressed("spell_1"):
-			cast_glove_spell(0)
-		if Input.is_action_just_pressed("spell_2"):
-			cast_glove_spell(1)
+
+		# R + L Ultimate Chord Buffer (instant 0ms spells when Ultimate < 100%, 65ms chord window at 100%)
+		if not Input.is_action_pressed("spell_1") and not Input.is_action_pressed("spell_2"):
+			_chord_ult_consumed = false
+		if _chord_pending_slot != -1:
+			_chord_timer -= delta
+			var other_act := "spell_2" if _chord_pending_slot == 0 else "spell_1"
+			if Input.is_action_pressed(other_act):
+				_chord_pending_slot = -1
+				_chord_timer = 0.0
+				_chord_ult_consumed = true
+				trigger_weapon_ultimate()
+			elif _chord_timer <= 0.0:
+				var pending_slot := _chord_pending_slot
+				_chord_pending_slot = -1
+				cast_glove_spell(pending_slot)
+		else:
+			var s1_just := Input.is_action_just_pressed("spell_1")
+			var s2_just := Input.is_action_just_pressed("spell_2")
+			if ultimate_charge >= 100.0:
+				if (s1_just and Input.is_action_pressed("spell_2")) or (s2_just and Input.is_action_pressed("spell_1")):
+					_chord_ult_consumed = true
+					trigger_weapon_ultimate()
+				elif s1_just and not _chord_ult_consumed:
+					_chord_pending_slot = 0
+					_chord_timer = CHORD_WINDOW
+				elif s2_just and not _chord_ult_consumed:
+					_chord_pending_slot = 1
+					_chord_timer = CHORD_WINDOW
+			else:
+				if s1_just:
+					cast_glove_spell(0)
+				if s2_just:
+					cast_glove_spell(1)
+
 		if Input.is_action_just_pressed("spell_3"):
 			cast_glove_spell(2)
 		if Input.is_action_just_pressed("ultimate"):
 			trigger_weapon_ultimate()
 
-	# 6. Interact (Hub NPCs / Treasure Chest / Extraction Beacon)
-	if Input.is_action_just_pressed("interact") and _nearby_interactable != null:
-		if _nearby_interactable.has_method("interact"):
-			_nearby_interactable.interact(self)
+		for kv in [["item_up", "up"], ["item_right", "right"], ["item_down", "down"], ["item_left", "left"]]:
+			if Input.is_action_just_pressed(kv[0]):
+				use_quick_item(kv[1])
 
 	_animate_rig(move_world.length(), not is_on_floor(), delta)
 
@@ -699,14 +746,38 @@ func has_enemy_in_melee_range() -> bool:
 	return find_melee_enemy() != null
 
 
-## Unified contextual melee entrypoint called when Attack is pressed near an enemy.
-func trigger_melee_dagger_attack() -> bool:
-	if not combat_enabled or not has_enemy_in_melee_range():
-		return false
+## Dedicated Dagger button entrypoint (executes socketed Dagger Defense or quick slash if on cooldown).
+func trigger_dagger_action() -> void:
+	if not combat_enabled:
+		return
 	if dagger_cooldown <= 0.0:
 		trigger_dagger_defense()
 	elif bow_cooldown <= 0.0:
 		_perform_quick_dagger_slash()
+
+
+## Uses a D-Pad Quick Item slot ("up", "right", "down", "left") and applies its effect.
+func use_quick_item(dir_key: String) -> bool:
+	if not combat_enabled:
+		return false
+	var effect := GameState.consume_quick_item(dir_key)
+	if effect == "":
+		return false
+	match effect:
+		"heal":
+			hp = minf(max_hp, hp + 55.0)
+			sfx_requested.emit("heal")
+			_spawn_ring_vfx(Color(0.45, 0.94, 0.56), 2.8)
+		"cells":
+			ether_cells = minf(float(max_ether_cells), ether_cells + 2.0)
+			sfx_requested.emit("spell")
+			_spawn_ring_vfx(Color(0.36, 0.86, 1.0), 2.6)
+		"cool":
+			conduit_heat = maxf(0.0, conduit_heat - 55.0)
+			overload_timer = 0.0
+			sfx_requested.emit("parry")
+			_spawn_ring_vfx(Color(0.72, 0.92, 1.0), 2.8)
+	stats_changed.emit()
 	return true
 
 
@@ -732,7 +803,7 @@ func _deal_dagger_aoe(dmg: float, posture: float, impulse_speed: float, elem: St
 func _perform_quick_dagger_slash() -> void:
 	bow_cooldown = 0.30
 	_dagger_anim_timer = 0.28
-	_combat_stance_timer = 2.6
+	_combat_stance_timer = 0.90
 	if _dagger_mesh:
 		_dagger_mesh.visible = true
 	if _hip_dagger_node:
@@ -751,7 +822,7 @@ func trigger_dagger_defense() -> void:
 	var dag_cid: String = GameState.sockets["dagger_defense"]
 	dagger_cooldown = 1.4
 	_dagger_anim_timer = 0.36
-	_combat_stance_timer = 2.6
+	_combat_stance_timer = 0.90
 	if _dagger_mesh:
 		_dagger_mesh.visible = true
 	if _hip_dagger_node:
@@ -1005,11 +1076,40 @@ func _find_nearest_enemy(max_r: float) -> Node3D:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(e):
 			continue
-		var d_sq := global_position.distance_squared_to((e as Node3D).global_position)
+		var enemy := e as Node3D
+		if enemy is EnemyBase and (enemy as EnemyBase).hp <= 0.0:
+			continue
+		var d_sq := global_position.distance_squared_to(enemy.global_position)
 		if d_sq < best_sq:
 			best_sq = d_sq
-			best = e as Node3D
+			best = enemy
 	return best
+
+
+func _update_lock_reticle(delta: float) -> void:
+	if locked_target == null or not is_instance_valid(locked_target):
+		if _lock_reticle != null:
+			_lock_reticle.visible = false
+		return
+	if _lock_reticle == null:
+		var parent := get_parent()
+		if parent == null:
+			return
+		_lock_reticle = MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.65
+		torus.outer_radius = 0.85
+		_lock_reticle.mesh = torus
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = Color(1.0, 0.78, 0.22)
+		_lock_reticle.material_override = mat
+		parent.add_child(_lock_reticle)
+	_lock_reticle.visible = true
+	_lock_reticle.global_position = locked_target.global_position + Vector3(0.0, 0.18, 0.0)
+	_lock_reticle.rotation.y += delta * 2.8
+	var s := 1.0 + 0.10 * sin(_idle_time * 7.5)
+	_lock_reticle.scale = Vector3(s, 0.6, s)
 
 
 func _spawn_ring_vfx(col: Color, max_scale: float) -> void:
@@ -1170,7 +1270,7 @@ func _compute_run_leg_dirs(phase: float, side_x: float) -> Dictionary:
 	var shin_pitch := thigh_pitch - knee_bend
 	var ul := Vector3(side_x, -cos(thigh_pitch), sin(thigh_pitch)).normalized()
 	var ll := Vector3(side_x * 0.45, -cos(shin_pitch), sin(shin_pitch)).normalized()
-	var foot := -sin(phase) * 0.48 + ph_kick * 0.35
+	var foot := sin(phase) * 0.28 - maxf(0.0, -sin(phase)) * 0.35
 	return {"ul": ul, "ll": ll, "foot": foot}
 
 
@@ -1247,7 +1347,7 @@ func _animate_rig(move_mag: float, airborne: bool, delta: float) -> void:
 		hip_yaw = stride * 0.22
 		hip_roll = -stride * 0.08
 		spine_yaw = -stride * 0.34
-		spine_pitch = 0.22 + 0.05 * stride2
+		spine_pitch = 0.24 + 0.04 * stride2
 	else:
 		hip_roll = 0.035
 		spine_roll = -0.035
@@ -1256,18 +1356,18 @@ func _animate_rig(move_mag: float, airborne: bool, delta: float) -> void:
 	var hips_q := _skel_axis_rot(Vector3.UP, hip_yaw) * _skel_axis_rot(Vector3.BACK, hip_roll)
 	_slerp_bone_world("Hips", hips_q, blend_body)
 
-	var spine1_q := _skel_axis_rot(Vector3.UP, spine_yaw * 0.45) * _skel_axis_rot(Vector3.LEFT, spine_pitch * 0.45)
-	var spine2_q := _skel_axis_rot(Vector3.UP, spine_yaw * 0.55) * _skel_axis_rot(Vector3.LEFT, spine_pitch * 0.45) * _skel_axis_rot(Vector3.BACK, spine_roll)
-	_slerp_bone_world("Spine", _skel_axis_rot(Vector3.LEFT, spine_pitch * 0.15), blend_body)
+	var spine1_q := _skel_axis_rot(Vector3.UP, spine_yaw * 0.45) * _skel_axis_rot(Vector3.RIGHT, spine_pitch * 0.45)
+	var spine2_q := _skel_axis_rot(Vector3.UP, spine_yaw * 0.55) * _skel_axis_rot(Vector3.RIGHT, spine_pitch * 0.45) * _skel_axis_rot(Vector3.BACK, spine_roll)
+	_slerp_bone_world("Spine", _skel_axis_rot(Vector3.RIGHT, spine_pitch * 0.20), blend_body)
 	_slerp_bone_world("Spine1", spine1_q, blend_body)
 	_slerp_bone_world("Spine2", spine2_q, blend_body)
 	var chest_world_delta := hips_q * spine1_q * spine2_q
 
 	var net_chest_yaw := hip_yaw + spine_yaw
 	var head_yaw := -net_chest_yaw * (0.90 if combat_ready else 0.75)
-	var head_pitch := -spine_pitch * 0.65 if is_moving else (0.02 + breathe * 0.015)
+	var head_pitch := -spine_pitch * 0.72 if is_moving else (0.02 + breathe * 0.015)
 	_slerp_bone_world("Neck", _skel_axis_rot(Vector3.UP, head_yaw * 0.4), blend_body)
-	_slerp_bone_world("Head", _skel_axis_rot(Vector3.UP, head_yaw * 0.6) * _skel_axis_rot(Vector3.LEFT, head_pitch), blend_body)
+	_slerp_bone_world("Head", _skel_axis_rot(Vector3.UP, head_yaw * 0.6) * _skel_axis_rot(Vector3.RIGHT, head_pitch), blend_body)
 
 	# 3. Legs (Idle contrapposto, Combat stance, Fluid Run cycle, Tuck Somersault)
 	if flipping:

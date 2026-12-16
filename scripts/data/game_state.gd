@@ -61,6 +61,14 @@ var crystal_inventory := {
 	"pas_kinetic_siphon": {"count": 1, "tier": 1},
 }
 
+# D-Pad Quick Items Pouch (Nintendo Switch D-Pad / Keyboard 5-8 / HUD tap)
+var quick_items := {
+	"up":    {"name": "Auracite Tonic", "short": "TONIC", "count": 3, "max": 3, "effect": "heal"},
+	"right": {"name": "Ether Phial",    "short": "PHIAL", "count": 2, "max": 2, "effect": "cells"},
+	"down":  {"name": "Coolant Flask",  "short": "COOL",  "count": 2, "max": 2, "effect": "cool"},
+	"left":  {"name": "Empty",          "short": "---",   "count": 0, "max": 0, "effect": ""},
+}
+
 
 func get_rank_label() -> String:
 	return "Rank D" if guild_rank == GuildRank.D else "Rank E"
@@ -267,3 +275,20 @@ func complete_quarry_contract() -> bool:
 	contract_completed = true
 	state_changed.emit()
 	return promoted
+
+
+func refill_quick_items() -> void:
+	for k in quick_items.keys():
+		quick_items[k]["count"] = quick_items[k]["max"]
+	state_changed.emit()
+
+
+func consume_quick_item(dir_key: String) -> String:
+	if not quick_items.has(dir_key):
+		return ""
+	var item: Dictionary = quick_items[dir_key]
+	if int(item["count"]) <= 0 or String(item["effect"]) == "":
+		return ""
+	item["count"] = int(item["count"]) - 1
+	state_changed.emit()
+	return String(item["effect"])

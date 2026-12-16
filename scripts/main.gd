@@ -83,6 +83,9 @@ func _connect_signals() -> void:
 	_hub_ui.sfx_requested.connect(_sfx.play_sfx)
 
 	_combat_hud.pause_toggled.connect(_toggle_pause)
+	_combat_hud.quick_item_requested.connect(func(dir_key: String) -> void:
+		_player.use_quick_item(dir_key)
+	)
 	_combat_hud.return_to_hub_requested.connect(func() -> void:
 		_paused = false
 		get_tree().paused = false
@@ -118,6 +121,8 @@ func _enter_hub() -> void:
 	current_mode = Mode.HUB
 	_clear_zone_nodes()
 	_player.combat_enabled = false
+	_player.touch_lock_on = false
+	_player.locked_target = null
 	_player.input_locked = false
 	_player.global_position = Vector3(0.0, 0.2, 2.5)
 	_player.velocity = Vector3.ZERO
@@ -147,7 +152,10 @@ func _enter_expedition() -> void:
 	current_mode = Mode.EXPEDITION
 	_clear_zone_nodes()
 	_player.combat_enabled = true
+	_player.touch_lock_on = false
+	_player.locked_target = null
 	_player.input_locked = false
+	GameState.refill_quick_items()
 	_player.global_position = Vector3(0.0, 0.2, 5.5)
 	_player.velocity = Vector3.ZERO
 	_player.refresh_from_game_state(true)
@@ -225,21 +233,30 @@ func _run_screenshot_capture() -> void:
 	await RenderingServer.frame_post_draw
 	_save_shot(sdir + "/03_quarry_zone1_combat.png")
 
-	# Verify contextual melee dagger trigger when adjacent to a Zone 1 enemy
+	# Verify dedicated Dagger action, Hold-to-Lock-On, and D-Pad Quick Item
 	var first_enemy: Node3D = null
 	for child in _expedition_node.get_node("ExpeditionEnemies").get_children():
 		if child is EnemyBase and (child as EnemyBase).hp > 0.0:
 			first_enemy = child as Node3D
 			break
 	if first_enemy != null:
-		_player.global_position = first_enemy.global_position + Vector3(0.0, 0.0, 1.8)
+		_player.global_position = first_enemy.global_position + Vector3(0.0, 0.0, 2.2)
 		_player.bow_cooldown = 0.0
 		_player.dagger_cooldown = 0.0
+		_player.touch_lock_on = true
 		await get_tree().process_frame
-		if _player.has_enemy_in_melee_range() and _player.trigger_melee_dagger_attack() and _player.dagger_cooldown > 0.0:
+		if _player.locked_target != null:
+			print("LOCK_ON_OK")
+		_player.touch_lock_on = false
+		_player.trigger_dagger_action()
+		if _player.dagger_cooldown > 0.0:
 			_player.bow_cooldown = 0.0
-			if _player.trigger_melee_dagger_attack() and _player.bow_cooldown > 0.0:
-				print("MELEE_CONTEXT_DAGGER_OK")
+			_player.trigger_dagger_action()
+			if _player.bow_cooldown > 0.0:
+				print("DAGGER_ACTION_OK")
+	_player.hp = maxf(10.0, _player.hp - 40.0)
+	if _player.use_quick_item("up"):
+		print("QUICK_ITEM_OK")
 
 	# 4. Zone 2 Broken Terraces Traversal (Double Jump + High-Contrast Drop Shadow!)
 	_player.scripted_aim = Vector3.ZERO
@@ -309,20 +326,20 @@ func _run_screenshot_capture() -> void:
 	await RenderingServer.frame_post_draw
 	_save_shot(sdir + "/08_elunala_closeup_dagger.png")
 
-	# 9. Close-up Athletic Running Gait Inspection
+	# 9. Close-up Athletic Running Gait Inspection (3/4 Side Profile to verify forward lean)
 	_player.combat_enabled = false
 	_player.scripted_aim = Vector3.ZERO
-	_player.global_position = Vector3(-1.2, 0.05, 1.5)
+	_player.global_position = Vector3(-1.5, 0.05, 1.5)
 	_player.velocity = Vector3.ZERO
 	_player._dash_timer = 0.0
 	_player._double_jump_flip_t = 0.0
-	_player.scripted_move = Vector3(0.75, 0.0, 0.66).normalized()
+	_player.scripted_move = Vector3(1.0, 0.0, 0.0)
 	_player._combat_stance_timer = 0.0
 	_player._dagger_anim_timer = 0.0
 	_player._recoil_timer = 0.0
 	await get_tree().create_timer(0.45).timeout
-	_camera_rig.global_position = _player.global_position + Vector3(2.35, 1.25, 1.25)
-	_camera_rig.camera.look_at(_player.global_position + Vector3(0.0, 0.85, 0.0), Vector3.UP)
+	_camera_rig.global_position = _player.global_position + Vector3(-1.15, 1.15, 2.55)
+	_camera_rig.camera.look_at(_player.global_position + Vector3(0.0, 0.88, 0.0), Vector3.UP)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_save_shot(sdir + "/09_elunala_closeup_run.png")

@@ -20,19 +20,23 @@ Or open in Godot Editor:
 /Users/michdeleon/Downloads/Godot.app/Contents/MacOS/Godot --editor --path /Users/michdeleon/.gemini/antigravity/scratch/artificer-quest
 ```
 
-## Controls (Touch, Controller & Keyboard)
+## Controls (Touch, Nintendo Switch Controller & Keyboard)
 
-| Action | Touch (Landscape) | Gamepad / Controller | Keyboard |
+| Action | Touch (Landscape) | Nintendo Switch Controller | Keyboard |
 |---|---|---|---|
-| Move / Facing Direction | Left-Thumb Floating Joystick | Left Stick | `W A S D` / Arrows |
-| Aim | Drag Bow Button | Right Stick | Character Facing Direction |
-| Attack (Bow / Melee Dagger) | Tap / Hold **BOW** (auto-switches to **DAGGER** in melee range) | `RT` / `X` (Square) | `J` |
-| Jump / Double Jump / Wall Bounce | **JUMP** | `A` (Cross) | `Space` |
-| Boots Traversal | **BOOTS** | `RB` | `Shift` |
-| Left Glove Spells (1–3) | **SKILL 1 / 2 / 3** | `Y`, `LT`, `D-Pad Right` / `L3` | `1`/`Q`, `2`/`E`, `3`/`C` |
-| Weapon Ultimate | **ULTIMATE** (top of arc) | `D-Pad Up` / `R3` | `R` |
-| Interact / Hub Tabs | **INTERACT** | `A` (`LB`/`RB` switch Hub tabs) | `F` / `Enter` |
-| Pause | — | `Start` | `Esc` |
+| Move & Facing Direction | Left-Thumb Floating Joystick | Left Analog Stick | `W A S D` / Arrows |
+| Hold to Lock On (Strafe/Kite) | **LOCK ON** (above stick) | Hold `ZL` | Hold `Tab` / `U` |
+| Basic Attack (Bow) | Tap / Hold **BOW** (drag to aim) | `Y` | `J` |
+| Secondary / Defensive Skill (Dagger) | **DAGGER** (pulses on danger) | `X` | `K` |
+| Jump / Double Jump / Wall Bounce | **JUMP** | `B` | `Space` |
+| Movement Skill (Boots) | **BOOTS** | `A` | `Shift` / `L` |
+| Active Skill 1 (Glove Slot 1) | **SKILL 1** | `R` | `Q` / `1` |
+| Active Skill 2 (Glove Slot 2) | **SKILL 2** | `L` | `E` / `2` |
+| Active Skill 3 (Glove Slot 3) | **SKILL 3** | `ZR` | `C` / `3` |
+| Ultimate Skill (Weapon Resonance) | **ULTIMATE** (top of arc) | `R + L` | `R` |
+| Quick Items (Tonic / Phial / Coolant) | Tap bottom-left **D-Pad Bar** | Directional Pad (`Up` / `Right` / `Down`) | `5` / `6` / `7` / `8` |
+| Interact / Confirm / Hub Tabs | **INTERACT** | `A` (`B` Back, `L`/`R` Switch Tabs) | `F` / `Enter` |
+| Menu / Pause | — | `+` (Plus) | `Esc` |
 
 ## Prototype Highlights
 - **Elunala Lumina (`ElunalaKit` on `ArtificerController`)**: Double Jump, 2× Wall Bounce, high-contrast ground drop-shadow, and dynamic camera occlusion fading on walls & pillars.
