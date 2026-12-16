@@ -87,27 +87,27 @@ const CRYSTALS := {
 	"spell_ether_bolt": {
 		"id": "spell_ether_bolt", "name": "Ether Bolt", "cat": SlotCategory.GLOVE_SPELL,
 		"cells": 1, "heat": 14.0, "cd": 1.0, "color": Color(0.52, 0.86, 1.0), "price": 60,
-		"desc": "1 Cell · Low Heat: Fast arcane bolt dealing crisp single-target damage."
+		"desc": "1 Cell · Pierces 2 foes & applies Aether Mark (+30% dmg; Crits/Storm/Blaze detonate)."
 	},
 	"spell_storm_arc": {
 		"id": "spell_storm_arc", "name": "Storm Arc", "cat": SlotCategory.GLOVE_SPELL,
 		"cells": 2, "heat": 26.0, "cd": 2.4, "color": Color(0.30, 0.82, 1.0), "price": 95,
-		"desc": "2 Cells · Mod Heat: Chain lightning arcing across up to 4 enemies."
+		"desc": "2 Cells · Chains 3D lightning across 5 foes & detonates Scorch into Overload."
 	},
 	"spell_blaze_flare": {
 		"id": "spell_blaze_flare", "name": "Blaze Flare", "cat": SlotCategory.GLOVE_SPELL,
 		"cells": 2, "heat": 38.0, "cd": 2.8, "color": Color(1.0, 0.44, 0.12), "price": 95,
-		"desc": "2 Cells · High Heat: Short-range scorching fire cone for burst & Overcharge."
+		"desc": "2 Cells · 6.6m scorching flame cone; triggers Thermal Shatter on Chilled foes."
 	},
 	"spell_stone_aegis": {
 		"id": "spell_stone_aegis", "name": "Stone Aegis", "cat": SlotCategory.GLOVE_SPELL,
 		"cells": 2, "heat": 16.0, "cd": 4.0, "color": Color(0.86, 0.68, 0.36), "price": 95,
-		"desc": "2 Cells · Low Heat: Directional earth barrier blocking hits & staggering foes."
+		"desc": "2 Cells · 2-hit orbital rune dome blocking attacks (+1 Cell each) & interrupts foes."
 	},
 	"spell_verdure_mend": {
 		"id": "spell_verdure_mend", "name": "Verdure Mend", "cat": SlotCategory.GLOVE_SPELL,
 		"cells": 2, "heat": 14.0, "cd": 6.0, "color": Color(0.45, 0.92, 0.56), "price": 100,
-		"desc": "2 Cells · Low Heat: Channels Verdure ether to restore 36 HP."
+		"desc": "2 Cells · Restores 40 HP, vents -28% Heat & creates a healing/slowing Sanctuary."
 	},
 
 	# --- Boots Traversal Skills (2) ---

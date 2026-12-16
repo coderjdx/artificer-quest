@@ -11,6 +11,7 @@ signal projectile_fired(proj: ElementalProjectile)
 signal sfx_requested(sfx_name: String)
 signal damage_dealt(amount: float, element: String, is_crit: bool, pos: Vector3)
 signal interact_prompt_changed(prompt_text: String, available: bool)
+signal callout_requested(text: String, col: Color, world_pos: Vector3)
 signal died
 
 const GRAVITY := 24.5
@@ -50,6 +51,13 @@ var _wall_bounce_air_bonus := false
 var _dash_vel := Vector3.ZERO
 var _dash_timer := 0.0
 var _stone_dropping := false
+var _perfect_dodge_timer := 0.0
+var _dash_strike_timer := 0.0
+var _shield_charges := 0
+var _aegis_vfx: Node3D = null
+var _sanctuary_timer := 0.0
+var _sanctuary_center := Vector3.ZERO
+var _sanctuary_radius := 4.6
 
 # Unified External Input State (populated by TouchControls + Gamepad + KB/M)
 var touch_move_vec := Vector2.ZERO
@@ -112,6 +120,7 @@ var _hidden_string_mat: StandardMaterial3D = null
 func _ready() -> void:
 	if kit == null:
 		kit = ElunalaKit.create()
+	add_to_group("player")
 	collision_layer = 2   # Player
 	collision_mask = 33   # World (1) + WallBounce (32)
 	_setup_collider()
@@ -413,8 +422,10 @@ func _physics_process(delta: float) -> void:
 	if scripted_move.length_squared() > 0.01:
 		move_world = scripted_move
 
-	# 2. Horizontal velocity & dash / stone drop
+	# 2. Horizontal velocity & dash / stone drop (ground bow charge commits speed!)
 	var spd := kit.move_speed * (1.22 if speed_boost_timer > 0.0 else 1.0)
+	if is_charging_bow and is_on_floor():
+		spd *= 0.55
 	if _dash_timer > 0.0:
 		_dash_timer -= delta
 		velocity.x = _dash_vel.x
@@ -490,16 +501,18 @@ func _physics_process(delta: float) -> void:
 	# 6. Combat Actions (Nintendo Switch / 1:1 Keyboard / Touch)
 	if combat_enabled:
 		var bow_held := Input.is_action_pressed("bow_fire") or touch_bow_charging
+		var draw_full_thresh := 0.20 if _dash_strike_timer > 0.0 else 0.34
+		var draw_auto_thresh := 0.34 if _dash_strike_timer > 0.0 else 0.48
 		if bow_held:
 			if not is_charging_bow:
 				is_charging_bow = true
 				charge_hold_time = 0.0
 			charge_hold_time += delta
-			if bow_cooldown <= 0.0 and charge_hold_time >= 0.48:
+			if bow_cooldown <= 0.0 and charge_hold_time >= draw_auto_thresh:
 				fire_bow(true)
 				charge_hold_time = 0.0
 		elif is_charging_bow:
-			var full_draw := charge_hold_time >= 0.34
+			var full_draw := charge_hold_time >= draw_full_thresh
 			is_charging_bow = false
 			charge_hold_time = 0.0
 			if bow_cooldown <= 0.0:
@@ -560,9 +573,28 @@ func _tick_timers_and_resources(delta: float) -> void:
 	if bow_cooldown > 0.0: bow_cooldown = maxf(0.0, bow_cooldown - delta)
 	if dagger_cooldown > 0.0: dagger_cooldown = maxf(0.0, dagger_cooldown - delta)
 	if boot_cooldown > 0.0: boot_cooldown = maxf(0.0, boot_cooldown - delta)
-	if shield_timer > 0.0: shield_timer = maxf(0.0, shield_timer - delta)
+	if shield_timer > 0.0:
+		shield_timer = maxf(0.0, shield_timer - delta)
+		if shield_timer <= 0.0:
+			_shield_charges = 0
+			if _aegis_vfx != null and is_instance_valid(_aegis_vfx):
+				_aegis_vfx.queue_free()
+			_aegis_vfx = null
 	if invuln_timer > 0.0: invuln_timer = maxf(0.0, invuln_timer - delta)
+	if _perfect_dodge_timer > 0.0: _perfect_dodge_timer = maxf(0.0, _perfect_dodge_timer - delta)
+	if _dash_strike_timer > 0.0: _dash_strike_timer = maxf(0.0, _dash_strike_timer - delta)
 	if speed_boost_timer > 0.0: speed_boost_timer = maxf(0.0, speed_boost_timer - delta)
+	if _sanctuary_timer > 0.0:
+		_sanctuary_timer = maxf(0.0, _sanctuary_timer - delta)
+		var player_d := Vector2(global_position.x - _sanctuary_center.x, global_position.z - _sanctuary_center.z).length()
+		if player_d <= _sanctuary_radius and hp < max_hp:
+			hp = minf(max_hp, hp + 5.0 * delta)
+		for e in get_tree().get_nodes_in_group("enemies"):
+			if is_instance_valid(e) and e is EnemyBase:
+				var eb := e as EnemyBase
+				var ed := Vector2(eb.global_position.x - _sanctuary_center.x, eb.global_position.z - _sanctuary_center.z).length()
+				if ed <= _sanctuary_radius:
+					eb.apply_slow_field(0.45)
 	if _recoil_timer > 0.0: _recoil_timer = maxf(0.0, _recoil_timer - delta)
 	if _spell_anim_timer > 0.0: _spell_anim_timer = maxf(0.0, _spell_anim_timer - delta)
 	if _combat_stance_timer > 0.0: _combat_stance_timer = maxf(0.0, _combat_stance_timer - delta)
@@ -669,16 +701,24 @@ func fire_bow(full_draw: bool = false) -> void:
 	var elem: String = AuraciteDB.get_crystal(elem_cid).get("element", "blaze")
 	var pat: String = AuraciteDB.get_crystal(atk_cid).get("pattern", "crescent")
 
-	var dmg := GameState.get_bow_attack() * (1.42 if full_draw else 1.0)
-	var posture := GameState.get_bow_stagger() * (1.35 if full_draw else 1.0)
+	var dmg := GameState.get_bow_attack() * (1.55 if full_draw else 0.78)
+	var posture := GameState.get_bow_stagger() * (1.45 if full_draw else 0.85)
 	if is_overcharged():
 		var oc_mult := 1.45 if GameState.has_passive("pas_overcharge_cap") else 1.22
 		dmg *= oc_mult
+	var is_dash_strike := _dash_strike_timer > 0.0
+	if is_dash_strike:
+		dmg *= 1.30
+		_dash_strike_timer = 0.0
+		callout_requested.emit("DASH-STRIKE!", Color(0.55, 0.96, 0.80), global_position + Vector3(0.0, 1.9, 0.0))
+	if not is_on_floor():
+		dmg *= (1.40 if _wall_bounce_air_bonus else 1.20)
 	dmg *= GameState.get_crystal_power_mult(atk_cid)
 
 	var spawn_pos := global_position + Vector3(0.0, 1.08, 0.0) + _aim_dir * 0.65
 	var count := 3 if pat == "crescent" else 1
 	var spread := deg_to_rad(14.0)
+	var pierce_cnt := (4 if pat == "piercer" else 1) + (1 if full_draw else 0)
 
 	for i in count:
 		var ang := (float(i) - float(count - 1) * 0.5) * spread
@@ -692,24 +732,28 @@ func fire_bow(full_draw: bool = false) -> void:
 			"posture": posture,
 			"element": elem,
 			"speed": 36.0 if pat == "piercer" else 24.0,
-			"pierce": 4 if pat == "piercer" else 1,
+			"pierce": pierce_cnt,
 			"is_aoe": (pat == "crater"),
 			"aoe_radius": 2.9,
-			"is_crit": full_draw or is_overcharged(),
+			"is_crit": full_draw or is_overcharged() or is_dash_strike,
 			"is_bow": true,
-			"scale": 1.25 if full_draw else 1.0,
+			"scale": 1.30 if (full_draw or is_dash_strike) else 1.0,
 		})
 		p.enemy_hit.connect(_on_projectile_hit_enemy)
 		projectile_fired.emit(p)
 
 
-func _on_projectile_hit_enemy(_enemy: Node3D, amt: float, _pos_dmg: float, elem: String, crit: bool, hit_pos: Vector3, is_bow: bool) -> void:
+func _on_projectile_hit_enemy(enemy: Node3D, amt: float, _pos_dmg: float, elem: String, crit: bool, hit_pos: Vector3, is_bow: bool) -> void:
 	damage_dealt.emit(amt, elem, crit, hit_pos)
 	sfx_requested.emit("hit")
+	if enemy != null and is_instance_valid(enemy) and enemy.has_method("is_attacker_behind") and enemy.is_attacker_behind(global_position):
+		var flank_bonus := amt * 0.25
+		enemy.take_damage(flank_bonus, 8.0, Vector3.ZERO, elem, true)
+		callout_requested.emit("FLANK CRIT!", Color(1.0, 0.85, 0.30), hit_pos + Vector3(0.0, 0.45, 0.0))
 	if is_bow:
 		var gain := 0.55 if crit else 0.35
 		if _wall_bounce_air_bonus and not is_on_floor():
-			gain += 0.45
+			gain += 0.50
 			_wall_bounce_air_bonus = false
 		ether_cells = minf(float(max_ether_cells), ether_cells + gain)
 
@@ -830,12 +874,36 @@ func trigger_dagger_defense() -> void:
 
 	var siphon_bonus := 0.5 if GameState.has_passive("pas_kinetic_siphon") else 0.0
 
+	# Check Perfect Counter against nearby winding-up enemies!
+	var countered := false
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(e) and e is EnemyBase:
+			var eb := e as EnemyBase
+			if eb.hp > 0.0 and eb.is_winding_up and eb.global_position.distance_to(global_position) <= 4.4:
+				countered = true
+				eb.interrupt_attack(60.0)
+				eb.take_damage(GameState.get_dagger_attack() * 1.85, 25.0, (eb.global_position - global_position).normalized() * 8.0, "storm", true)
+	if countered:
+		dagger_cooldown = 0.65
+		invuln_timer = maxf(invuln_timer, 0.42)
+		ether_cells = minf(float(max_ether_cells), ether_cells + 1.5 + siphon_bonus)
+		ultimate_charge = minf(100.0, ultimate_charge + 18.0)
+		sfx_requested.emit("parry")
+		SkillVFX.spawn_dagger_slash_arc(get_parent(), global_position, _aim_dir, Color(1.0, 0.86, 0.24), true)
+		callout_requested.emit("PERFECT COUNTER!", Color(1.0, 0.84, 0.24), global_position + Vector3(0.0, 2.0, 0.0))
+		stats_changed.emit()
+		return
+
 	match dag_cid:
 		"dag_gale_vault":
 			# Melee slash + backflip away from aim direction while firing a 3-arrow spread
 			_deal_dagger_aoe(GameState.get_dagger_attack() * 0.9, 18.0, 6.0, "kinetic", false)
+			SkillVFX.spawn_dagger_slash_arc(get_parent(), global_position, _aim_dir, Color(0.55, 0.96, 0.78), false)
+			SkillVFX.spawn_gale_dash_trail(get_parent(), global_position, -_aim_dir, 2.8)
 			_dash_vel = Vector3(-_aim_dir.x * 10.5, 0.0, -_aim_dir.z * 10.5)
 			_dash_timer = 0.24
+			_perfect_dodge_timer = maxf(_perfect_dodge_timer, 0.28)
+			_dash_strike_timer = maxf(_dash_strike_timer, 0.85)
 			velocity.y = 5.4
 			invuln_timer = maxf(invuln_timer, 0.35)
 			sfx_requested.emit("double_jump")
@@ -853,6 +921,7 @@ func trigger_dagger_defense() -> void:
 			# Melee parry shockwave that staggers close attackers & refunds +1 Ether Cell
 			invuln_timer = maxf(invuln_timer, 0.38)
 			sfx_requested.emit("parry")
+			SkillVFX.spawn_dagger_slash_arc(get_parent(), global_position, _aim_dir, Color(0.38, 0.86, 1.0), false)
 			_spawn_ring_vfx(Color(0.38, 0.86, 1.0), 3.4)
 			if _deal_dagger_aoe(GameState.get_dagger_attack() * 1.4, 34.0, 8.0, "storm", true):
 				ether_cells = minf(float(max_ether_cells), ether_cells + 1.0 + siphon_bonus)
@@ -861,7 +930,10 @@ func trigger_dagger_defense() -> void:
 		"dag_stone_ward":
 			# Melee slash + kinetic shield absorbing next hit & converting into Conduit Heat
 			_deal_dagger_aoe(GameState.get_dagger_attack() * 0.9, 18.0, 5.5, "kinetic", false)
-			shield_timer = 1.6
+			SkillVFX.spawn_dagger_slash_arc(get_parent(), global_position, _aim_dir, Color(0.90, 0.72, 0.34), false)
+			shield_timer = 2.0
+			_shield_charges = maxi(_shield_charges, 1)
+			_aegis_vfx = SkillVFX.spawn_stone_aegis_dome(self, 2.0)
 			invuln_timer = maxf(invuln_timer, 0.25)
 			sfx_requested.emit("stone")
 			ether_cells = minf(float(max_ether_cells), ether_cells + siphon_bonus)
@@ -887,7 +959,10 @@ func trigger_boot_skill() -> void:
 			dash_dir = (iso_right * raw_move.x - iso_fwd * raw_move.y).normalized()
 		_dash_vel = dash_dir * 16.5
 		_dash_timer = 0.22
+		_perfect_dodge_timer = 0.30
+		_dash_strike_timer = 0.85
 		invuln_timer = maxf(invuln_timer, 0.34)
+		SkillVFX.spawn_gale_dash_trail(get_parent(), global_position, dash_dir, 3.6)
 		sfx_requested.emit("dash")
 	else:
 		# Stone-Drop Greaves: fast mid-air slam or immediate ground stomp
@@ -904,6 +979,7 @@ func _detonate_stone_drop() -> void:
 	if camera_rig != null:
 		camera_rig.add_trauma(0.35)
 	_spawn_ring_vfx(Color(0.90, 0.68, 0.30), 4.6)
+	SkillVFX.spawn_stone_drop_impact(get_parent(), global_position, 4.6)
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(e):
 			continue
@@ -911,7 +987,9 @@ func _detonate_stone_drop() -> void:
 		var diff := enemy.global_position - global_position
 		diff.y = 0.0
 		if diff.length() <= 4.6 and enemy.has_method("take_damage"):
-			enemy.take_damage(32.0, 42.0, diff.normalized() * 8.5, "stone", false)
+			if enemy is EnemyBase and (enemy as EnemyBase).is_winding_up:
+				(enemy as EnemyBase).interrupt_attack(48.0)
+			enemy.take_damage(34.0, 46.0, diff.normalized() * 8.5, "stone", false)
 
 
 func cast_glove_spell(slot_idx: int) -> void:
@@ -944,57 +1022,78 @@ func cast_glove_spell(slot_idx: int) -> void:
 	match cid:
 		"spell_ether_bolt":
 			sfx_requested.emit("spell")
+			var hand_pos := global_position + Vector3(0.0, 1.12, 0.0) + _aim_dir * 0.65
+			SkillVFX.spawn_ether_muzzle(get_parent(), hand_pos, _aim_dir)
 			if projectile_container != null:
 				var p := ElementalProjectile.new()
 				projectile_container.add_child(p)
-				p.setup({"pos": global_position + Vector3(0, 1.1, 0) + _aim_dir * 0.6, "dir": _aim_dir, "damage": 42.0 * power_mult, "posture": 16.0, "element": "storm", "speed": 30.0, "is_bow": false, "scale": 1.25})
+				p.setup({
+					"pos": hand_pos, "dir": _aim_dir, "damage": 46.0 * power_mult,
+					"posture": 18.0, "element": "storm", "speed": 32.0,
+					"pierce": 2, "is_bow": false, "apply_mark": true, "scale": 1.35,
+				})
 				p.enemy_hit.connect(_on_projectile_hit_enemy)
 
 		"spell_storm_arc":
 			sfx_requested.emit("storm")
-			var hits := 0
+			var candidates: Array[EnemyBase] = []
 			for e in get_tree().get_nodes_in_group("enemies"):
-				if hits >= 4:
-					break
-				if not is_instance_valid(e):
-					continue
-				var enemy := e as Node3D
-				if enemy.global_position.distance_to(global_position) <= 10.5 and enemy.has_method("take_damage"):
-					enemy.take_damage(48.0 * power_mult, 20.0, Vector3.ZERO, "storm", true)
-					damage_dealt.emit(48.0 * power_mult, "storm", true, enemy.global_position + Vector3(0, 1.2, 0))
-					hits += 1
+				if is_instance_valid(e) and e is EnemyBase:
+					var eb := e as EnemyBase
+					if eb.hp > 0.0 and eb.global_position.distance_to(global_position) <= 11.5:
+						candidates.append(eb)
+			candidates.sort_custom(func(a: EnemyBase, b: EnemyBase) -> bool:
+				return a.global_position.distance_squared_to(global_position) < b.global_position.distance_squared_to(global_position)
+			)
+			var chain_pts: Array[Vector3] = [global_position + Vector3(0.0, 1.12, 0.0) + _aim_dir * 0.5]
+			var max_hits := mini(5, candidates.size())
+			for i in max_hits:
+				var eb := candidates[i]
+				chain_pts.append(eb.global_position + Vector3(0.0, 1.05, 0.0))
+				eb.take_damage(52.0 * power_mult, 24.0, Vector3.ZERO, "storm", true)
+				damage_dealt.emit(52.0 * power_mult, "storm", true, eb.global_position + Vector3(0.0, 1.2, 0.0))
+			if chain_pts.size() < 2:
+				chain_pts.append(global_position + Vector3(0.0, 1.0, 0.0) + _aim_dir * 7.5)
+			SkillVFX.spawn_lightning_chain(get_parent(), chain_pts, Color(0.32, 0.88, 1.0))
 			_spawn_ring_vfx(Color(0.32, 0.84, 1.0), 6.2)
 
 		"spell_blaze_flare":
 			sfx_requested.emit("blaze")
-			_spawn_ring_vfx(Color(1.0, 0.42, 0.12), 4.8)
+			SkillVFX.spawn_blaze_cone(get_parent(), global_position + Vector3(0.0, 0.9, 0.0), _aim_dir, 6.6, 48.0)
 			for e in get_tree().get_nodes_in_group("enemies"):
 				if not is_instance_valid(e):
 					continue
 				var enemy := e as Node3D
 				var diff := enemy.global_position - global_position
 				diff.y = 0.0
-				if diff.length() <= 5.4 and diff.normalized().dot(_aim_dir) > 0.15 and enemy.has_method("take_damage"):
-					enemy.take_damage(64.0 * power_mult, 26.0, diff.normalized() * 6.5, "blaze", true)
-					damage_dealt.emit(64.0 * power_mult, "blaze", true, enemy.global_position + Vector3(0, 1.2, 0))
+				if diff.length() <= 6.6 and (diff.length() < 1.0 or diff.normalized().dot(_aim_dir) > 0.12) and enemy.has_method("take_damage"):
+					enemy.take_damage(68.0 * power_mult, 28.0, diff.normalized() * 7.0, "blaze", true)
+					damage_dealt.emit(68.0 * power_mult, "blaze", true, enemy.global_position + Vector3(0.0, 1.2, 0.0))
 
 		"spell_stone_aegis":
 			sfx_requested.emit("stone")
-			shield_timer = 2.6
-			_spawn_ring_vfx(Color(0.88, 0.68, 0.34), 3.4)
+			shield_timer = 3.6
+			_shield_charges = 2
+			_aegis_vfx = SkillVFX.spawn_stone_aegis_dome(self, 3.6)
+			SkillVFX.spawn_stone_drop_impact(get_parent(), global_position, 3.8)
 			for e in get_tree().get_nodes_in_group("enemies"):
 				if not is_instance_valid(e):
 					continue
 				var enemy := e as Node3D
 				var diff := enemy.global_position - global_position
 				diff.y = 0.0
-				if diff.length() <= 3.8 and enemy.has_method("take_damage"):
-					enemy.take_damage(26.0 * power_mult, 36.0, diff.normalized() * 9.0, "stone", false)
+				if diff.length() <= 4.0 and enemy.has_method("take_damage"):
+					if enemy is EnemyBase and (enemy as EnemyBase).is_winding_up:
+						(enemy as EnemyBase).interrupt_attack(35.0)
+					enemy.take_damage(28.0 * power_mult, 40.0, diff.normalized() * 9.0, "stone", false)
 
 		"spell_verdure_mend":
 			sfx_requested.emit("heal")
-			hp = minf(max_hp, hp + 36.0 * power_mult)
-			_spawn_ring_vfx(Color(0.45, 0.94, 0.56), 2.8)
+			hp = minf(max_hp, hp + 40.0 * power_mult)
+			conduit_heat = maxf(0.0, conduit_heat - 28.0)
+			_sanctuary_timer = 4.5
+			_sanctuary_center = global_position
+			SkillVFX.spawn_verdure_sanctuary(get_parent(), _sanctuary_center, _sanctuary_radius, 4.5)
 
 	stats_changed.emit()
 
@@ -1021,6 +1120,7 @@ func trigger_weapon_ultimate() -> void:
 	var base_dmg := GameState.get_bow_attack() * 3.2
 
 	_spawn_ring_vfx(col, 7.2)
+	SkillVFX.spawn_ultimate_fx(get_parent(), global_position, _aim_dir, col)
 
 	if pat == "crescent":
 		for i in 7:
@@ -1047,14 +1147,35 @@ func trigger_weapon_ultimate() -> void:
 
 
 func take_damage(amount: float, impulse: Vector3 = Vector3.ZERO) -> void:
-	if not combat_enabled or invuln_timer > 0.0 or hp <= 0.0:
+	if not combat_enabled or hp <= 0.0:
 		return
-	if shield_timer > 0.0:
-		shield_timer = 0.0
-		conduit_heat = minf(98.0, conduit_heat + 22.0)
+	if _perfect_dodge_timer > 0.0:
+		_perfect_dodge_timer = 0.0
+		_dash_strike_timer = maxf(_dash_strike_timer, 1.6)
+		invuln_timer = maxf(invuln_timer, 0.35)
+		ether_cells = minf(float(max_ether_cells), ether_cells + 1.0)
+		ultimate_charge = minf(100.0, ultimate_charge + 10.0)
 		sfx_requested.emit("parry")
-		_spawn_ring_vfx(Color(0.88, 0.70, 0.34), 2.4)
+		SkillVFX.spawn_combo_burst(get_parent(), global_position + Vector3(0.0, 1.0, 0.0), Color(0.45, 0.98, 0.82), 2.8)
+		callout_requested.emit("PERFECT DODGE! +1 CELL", Color(0.45, 0.98, 0.82), global_position + Vector3(0.0, 1.9, 0.0))
 		stats_changed.emit()
+		return
+	if _shield_charges > 0 and shield_timer > 0.0:
+		_shield_charges -= 1
+		if _shield_charges <= 0:
+			shield_timer = 0.0
+			if _aegis_vfx != null and is_instance_valid(_aegis_vfx):
+				_aegis_vfx.queue_free()
+			_aegis_vfx = null
+		conduit_heat = minf(98.0, conduit_heat + 18.0)
+		ether_cells = minf(float(max_ether_cells), ether_cells + 1.0)
+		invuln_timer = maxf(invuln_timer, 0.30)
+		sfx_requested.emit("parry")
+		SkillVFX.spawn_combo_burst(get_parent(), global_position + Vector3(0.0, 1.0, 0.0), Color(0.92, 0.74, 0.34), 2.5)
+		callout_requested.emit("AEGIS BLOCK! +1 CELL", Color(0.95, 0.78, 0.32), global_position + Vector3(0.0, 1.85, 0.0))
+		stats_changed.emit()
+		return
+	if invuln_timer > 0.0:
 		return
 
 	var mitigated := maxf(2.0, amount - GameState.get_defense() * 0.45)

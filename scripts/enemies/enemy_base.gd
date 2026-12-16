@@ -8,6 +8,7 @@ class_name EnemyBase
 signal died(enemy: EnemyBase, pos: Vector3, coin_drop: int, shard_drop: int)
 signal damaged(amount: float, element: String, is_crit: bool, pos: Vector3)
 signal melee_danger_active(active: bool)
+signal combo_triggered(label: String, col: Color, pos: Vector3)
 
 var display_name := "Foe"
 var max_hp := 60.0
@@ -37,6 +38,10 @@ var _telegraph_ring: MeshInstance3D = null
 var _danger_signaled := false
 var _hp_bar_root: Node3D = null
 var _hp_bar_fill: MeshInstance3D = null
+var mark_timer := 0.0
+var slow_field_timer := 0.0
+var is_winding_up := false
+var _active_telegraph: Node3D = null
 
 
 func _ready() -> void:
@@ -99,6 +104,10 @@ func _physics_process(delta: float) -> void:
 
 	if _chill_timer > 0.0:
 		_chill_timer -= delta
+	if mark_timer > 0.0:
+		mark_timer = maxf(0.0, mark_timer - delta)
+	if slow_field_timer > 0.0:
+		slow_field_timer = maxf(0.0, slow_field_timer - delta)
 
 	if stagger_timer > 0.0:
 		stagger_timer -= delta
@@ -117,7 +126,48 @@ func _tick_ai(_delta: float) -> void:
 
 
 func get_speed_mult() -> float:
-	return 0.65 if _chill_timer > 0.0 else 1.0
+	var mult := 1.0
+	if _chill_timer > 0.0:
+		mult *= 0.65
+	if slow_field_timer > 0.0:
+		mult *= 0.62
+	return mult
+
+
+func apply_aether_mark(dur := 5.5) -> void:
+	mark_timer = maxf(mark_timer, dur)
+	SkillVFX.attach_aether_mark(self, dur)
+
+
+func apply_slow_field(dur := 0.45) -> void:
+	slow_field_timer = maxf(slow_field_timer, dur)
+
+
+func interrupt_attack(stagger_bonus := 55.0) -> void:
+	is_winding_up = false
+	_set_melee_danger(false)
+	if _active_telegraph != null and is_instance_valid(_active_telegraph):
+		_active_telegraph.queue_free()
+	_active_telegraph = null
+	posture += stagger_bonus
+	if posture >= max_posture:
+		posture = 0.0
+		stagger_timer = 4.0
+	_on_interrupted()
+
+
+func _on_interrupted() -> void:
+	pass
+
+
+func is_attacker_behind(attacker_pos: Vector3) -> bool:
+	var to_attacker := attacker_pos - global_position
+	to_attacker.y = 0.0
+	if to_attacker.length_squared() < 0.01:
+		return false
+	var fwd := -global_transform.basis.z
+	fwd.y = 0.0
+	return fwd.normalized().dot(to_attacker.normalized()) < -0.25
 
 
 func take_damage(amount: float, posture_amt: float, impulse: Vector3, element: String = "blaze", is_crit: bool = false) -> void:
@@ -127,6 +177,36 @@ func take_damage(amount: float, posture_amt: float, impulse: Vector3, element: S
 	var dmg_mult := 1.0 - damage_reduction
 	if stagger_timer > 0.0:
 		dmg_mult = 1.5  # Staggered enemies take 1.5x damage and ignore plating!
+
+	var bonus_dmg := 0.0
+	var hit_pos := global_position + Vector3(0.0, 1.35, 0.0)
+
+	# Aether Mark amplification & Detonation
+	if mark_timer > 0.0:
+		dmg_mult *= 1.30
+		if is_crit or element == "storm" or element == "blaze":
+			mark_timer = 0.0
+			if has_node("AetherMarkVFX"):
+				get_node("AetherMarkVFX").queue_free()
+			bonus_dmg += 28.0
+			posture_amt += 22.0
+			SkillVFX.spawn_combo_burst(get_parent(), hit_pos, Color(0.45, 0.94, 1.0), 2.6)
+			combo_triggered.emit("AETHER DETONATE!", Color(0.45, 0.94, 1.0), hit_pos + Vector3(0.0, 0.65, 0.0))
+
+	# Elemental Combos (Overload & Thermal Shatter)
+	if element == "storm" and _scorch_timer > 0.0:
+		_scorch_timer = 0.0
+		dmg_mult *= 1.35
+		posture_amt += 20.0
+		SkillVFX.spawn_combo_burst(get_parent(), hit_pos, Color(0.38, 0.86, 1.0), 2.5)
+		combo_triggered.emit("OVERLOAD!", Color(0.42, 0.90, 1.0), hit_pos + Vector3(0.0, 0.45, 0.0))
+	elif (element == "blaze" and _chill_timer > 0.0) or (element == "frost" and _scorch_timer > 0.0):
+		_chill_timer = 0.0
+		_scorch_timer = 0.0
+		dmg_mult *= 1.40
+		posture_amt += 20.0
+		SkillVFX.spawn_combo_burst(get_parent(), hit_pos, Color(1.0, 0.62, 0.22), 2.6)
+		combo_triggered.emit("THERMAL SHATTER!", Color(1.0, 0.68, 0.24), hit_pos + Vector3(0.0, 0.45, 0.0))
 
 	# Elemental reactions
 	match element:
@@ -140,7 +220,7 @@ func take_damage(amount: float, posture_amt: float, impulse: Vector3, element: S
 			if damage_reduction > 0.0:
 				posture_amt *= 1.35
 
-	var final_dmg := amount * dmg_mult
+	var final_dmg := amount * dmg_mult + bonus_dmg
 	hp -= final_dmg
 	_knockback += Vector3(impulse.x, 0.0, impulse.z) * (1.0 - knockback_resist)
 
@@ -149,7 +229,7 @@ func take_damage(amount: float, posture_amt: float, impulse: Vector3, element: S
 		if posture >= max_posture:
 			posture = 0.0
 			stagger_timer = 4.0  # 4.0s Posture Break!
-			_set_melee_danger(false)
+			interrupt_attack(0.0)
 
 	_hit_flash_timer = 0.11
 	for mi in _meshes:
@@ -164,7 +244,11 @@ func take_damage(amount: float, posture_amt: float, impulse: Vector3, element: S
 
 
 func _die() -> void:
+	is_winding_up = false
 	_set_melee_danger(false)
+	if _active_telegraph != null and is_instance_valid(_active_telegraph):
+		_active_telegraph.queue_free()
+	_active_telegraph = null
 	died.emit(self, global_position, coin_drop, shard_drop)
 	queue_free()
 

@@ -16,6 +16,7 @@ var is_aoe := false
 var aoe_radius := 2.6
 var is_crit := false
 var is_bow_shot := true
+var apply_mark := false
 var lifetime := 1.75
 var scale_mult := 1.0
 
@@ -54,6 +55,7 @@ func setup(opts: Dictionary) -> void:
 	aoe_radius = float(opts.get("aoe_radius", 2.6))
 	is_crit = bool(opts.get("is_crit", false))
 	is_bow_shot = bool(opts.get("is_bow", true))
+	apply_mark = bool(opts.get("apply_mark", false))
 	scale_mult = float(opts.get("scale", 1.0))
 	lifetime = float(opts.get("lifetime", 1.7))
 	look_at(global_position + direction, Vector3.UP)
@@ -83,37 +85,68 @@ func _build_visual() -> void:
 	mat.albedo_color = col
 	mat.emission_enabled = true
 	mat.emission = col
-	mat.emission_energy_multiplier = 3.2
+	mat.emission_energy_multiplier = 3.6 if scale_mult >= 1.5 else 3.2
 
 	var mesh_i := MeshInstance3D.new()
 	if is_bow_shot:
 		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.03 * scale_mult
+		cyl.top_radius = 0.032 * scale_mult
 		cyl.bottom_radius = 0.025 * scale_mult
-		cyl.height = 0.95 * scale_mult
+		cyl.height = 1.05 * scale_mult
 		cyl.radial_segments = 6
 		mesh_i.mesh = cyl
 		mesh_i.rotation.x = PI * 0.5
+
+		var head := MeshInstance3D.new()
+		var hm := CylinderMesh.new()
+		hm.top_radius = 0.0
+		hm.bottom_radius = 0.085 * scale_mult
+		hm.height = 0.24 * scale_mult
+		hm.radial_segments = 4
+		head.mesh = hm
+		head.rotation.x = -PI * 0.5
+		head.position = Vector3(0.0, 0.0, -0.58 * scale_mult)
+		head.material_override = mat
+		add_child(head)
+
+		if is_crit:
+			var ring := MeshInstance3D.new()
+			var rm := TorusMesh.new()
+			rm.inner_radius = 0.14 * scale_mult
+			rm.outer_radius = 0.20 * scale_mult
+			ring.mesh = rm
+			ring.rotation.x = PI * 0.5
+			ring.material_override = mat
+			add_child(ring)
 	else:
-		var sph := SphereMesh.new()
-		sph.radius = 0.22 * scale_mult
-		sph.height = 0.44 * scale_mult
-		mesh_i.mesh = sph
+		var prism := BoxMesh.new()
+		prism.size = Vector3(0.28 * scale_mult, 0.28 * scale_mult, 0.55 * scale_mult)
+		mesh_i.mesh = prism
+		mesh_i.rotation.z = PI * 0.25
+
+		var halo := MeshInstance3D.new()
+		var hm2 := TorusMesh.new()
+		hm2.inner_radius = 0.22 * scale_mult
+		hm2.outer_radius = 0.30 * scale_mult
+		halo.mesh = hm2
+		halo.rotation.x = PI * 0.5
+		halo.material_override = mat
+		add_child(halo)
 	mesh_i.material_override = mat
 	add_child(mesh_i)
 
 	var wake := MeshInstance3D.new()
 	var box := BoxMesh.new()
-	box.size = Vector3(0.08 * scale_mult, 0.08 * scale_mult, 0.85 * scale_mult)
+	box.size = Vector3(0.11 * scale_mult, 0.11 * scale_mult, 1.15 * scale_mult)
 	wake.mesh = box
 	var wmat := StandardMaterial3D.new()
-	wmat.albedo_color = Color(col.r, col.g, col.b, 0.55)
+	wmat.albedo_color = Color(col.r, col.g, col.b, 0.58)
 	wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	wmat.emission_enabled = true
 	wmat.emission = col
-	wmat.emission_energy_multiplier = 2.2
+	wmat.emission_energy_multiplier = 2.6
 	wake.material_override = wmat
-	wake.position = Vector3(0.0, 0.0, 0.48 * scale_mult)
+	wake.position = Vector3(0.0, 0.0, 0.55 * scale_mult)
 	add_child(wake)
 
 
@@ -141,6 +174,8 @@ func _on_body_entered(body: Node3D) -> void:
 	_hit_ids[eid] = true
 
 	body.take_damage(damage, posture_damage, direction * 4.5, element, is_crit)
+	if apply_mark and body.has_method("apply_aether_mark"):
+		body.apply_aether_mark(5.5)
 	enemy_hit.emit(body, damage, posture_damage, element, is_crit, global_position, is_bow_shot)
 	_spawn_impact_burst(global_position, 1.0)
 

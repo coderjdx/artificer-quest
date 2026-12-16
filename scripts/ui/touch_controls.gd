@@ -120,17 +120,20 @@ func refresh_skill_labels() -> void:
 	_btn_rects["ultimate"]["highlight"] = (player.ultimate_charge >= 100.0)
 	_btn_rects["lock"]["highlight"] = (player.locked_target != null)
 
+	var pad_tags: Array[String] = ["[R] ", "[L] ", "[ZR] "]
+	var kb_tags: Array[String] = ["[I] ", "[O] ", "[P] "]
 	for i in 3:
 		var cid: String = GameState.sockets.get("glove_%d" % (i + 1), "")
 		var info := AuraciteDB.get_crystal(cid)
 		var btn_id := "spell_%d" % (i + 1)
 		_btn_rects[btn_id]["title"] = String(info.get("name", "SPELL")).split(" ")[0].to_upper()
+		var prefix: String = kb_tags[i] if input_mode == "KEYBOARD" else (pad_tags[i] if input_mode == "GAMEPAD" else "")
 		if player.overload_timer > 0.0:
-			_btn_rects[btn_id]["sub"] = "OVERLOAD"
+			_btn_rects[btn_id]["sub"] = prefix + "OVERLOAD"
 		elif player.spell_cooldowns[i] > 0.0:
-			_btn_rects[btn_id]["sub"] = "%.1fs" % player.spell_cooldowns[i]
+			_btn_rects[btn_id]["sub"] = prefix + ("%.1fs" % player.spell_cooldowns[i])
 		else:
-			_btn_rects[btn_id]["sub"] = "%dC" % int(info.get("cells", 1))
+			_btn_rects[btn_id]["sub"] = prefix + ("%dC" % int(info.get("cells", 1)))
 		_btn_rects[btn_id]["col"] = info.get("color", Color(0.4, 0.85, 1.0))
 
 	_apply_mode_glyphs()
@@ -163,6 +166,20 @@ func _apply_mode_glyphs() -> void:
 		_btn_rects["interact"]["sub"] = "TAP"
 		_btn_rects["lock"]["sub"] = "LOCKED" if locked else "TAP LOCK"
 		_btn_rects["ultimate"]["sub"] = "READY!" if (player and player.ultimate_charge >= 100.0) else "%d%%" % (int(player.ultimate_charge) if player else 0)
+
+	var pad_tags: Array[String] = ["[R] ", "[L] ", "[ZR] "]
+	var kb_tags: Array[String] = ["[I] ", "[O] ", "[P] "]
+	for i in 3:
+		var btn_id := "spell_%d" % (i + 1)
+		var cid: String = GameState.sockets.get("glove_%d" % (i + 1), "")
+		var info := AuraciteDB.get_crystal(cid)
+		var prefix: String = kb_tags[i] if input_mode == "KEYBOARD" else (pad_tags[i] if input_mode == "GAMEPAD" else "")
+		if player != null and player.overload_timer > 0.0:
+			_btn_rects[btn_id]["sub"] = prefix + "OVERLOAD"
+		elif player != null and player.spell_cooldowns[i] > 0.0:
+			_btn_rects[btn_id]["sub"] = prefix + ("%.1fs" % player.spell_cooldowns[i])
+		else:
+			_btn_rects[btn_id]["sub"] = prefix + ("%dC" % int(info.get("cells", 1)))
 
 
 func _set_mode(m: String) -> void:

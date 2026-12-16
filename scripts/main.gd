@@ -69,6 +69,9 @@ func _connect_signals() -> void:
 	_player.damage_dealt.connect(func(amt: float, elem: String, crit: bool, pos: Vector3) -> void:
 		_combat_hud.spawn_damage_number(pos, amt, elem, crit)
 	)
+	_player.callout_requested.connect(func(txt: String, col: Color, pos: Vector3) -> void:
+		_combat_hud.spawn_callout(pos, txt, col)
+	)
 	_player.interact_prompt_changed.connect(_combat_hud.touch_controls.set_interact_prompt)
 	_player.died.connect(func() -> void:
 		get_tree().paused = true
@@ -172,6 +175,9 @@ func _enter_expedition() -> void:
 		e.damaged.connect(func(amt: float, elem: String, crit: bool, pos: Vector3) -> void:
 			_combat_hud.spawn_damage_number(pos, amt, elem, crit)
 		)
+		e.combo_triggered.connect(func(txt: String, col: Color, pos: Vector3) -> void:
+			_combat_hud.spawn_callout(pos, txt, col)
+		)
 	)
 	_expedition_node.boss_spawned.connect(func(boss: RidgeStalkerBoss) -> void:
 		boss.melee_danger_active.connect(_combat_hud.touch_controls.set_melee_danger)
@@ -262,6 +268,72 @@ func _run_screenshot_capture() -> void:
 	_player.hp = maxf(10.0, _player.hp - 40.0)
 	if _player.use_quick_item("up"):
 		print("QUICK_ITEM_OK")
+
+	# Verify Keyboard I / O / P active skill bindings
+	var has_i := false
+	var has_o := false
+	var has_p := false
+	for ev in InputMap.action_get_events("spell_1"):
+		if ev is InputEventKey and (ev as InputEventKey).keycode == KEY_I:
+			has_i = true
+	for ev in InputMap.action_get_events("spell_2"):
+		if ev is InputEventKey and (ev as InputEventKey).keycode == KEY_O:
+			has_o = true
+	for ev in InputMap.action_get_events("spell_3"):
+		if ev is InputEventKey and (ev as InputEventKey).keycode == KEY_P:
+			has_p = true
+	if has_i and has_o and has_p:
+		print("IOP_KEYS_OK")
+
+	# Verify Perfect Dodge (+1 Cell & 0 damage) and Perfect Counter (interrupt winding-up foe & halved cooldown)
+	_player.ether_cells = 2.0
+	_player.hp = 140.0
+	_player._perfect_dodge_timer = 0.25
+	_player.invuln_timer = 0.0
+	_player.take_damage(24.0, Vector3.ZERO)
+	if _player.hp == 140.0 and _player.ether_cells >= 2.9:
+		print("PERFECT_DODGE_OK")
+
+	var counter_target: EnemyBase = null
+	for child in _expedition_node.get_node("ExpeditionEnemies").get_children():
+		if child is EnemyBase and (child as EnemyBase).hp > 0.0:
+			counter_target = child as EnemyBase
+			break
+	if counter_target != null:
+		_player.global_position = counter_target.global_position + Vector3(0.0, 0.0, 2.2)
+		counter_target.is_winding_up = true
+		_player.dagger_cooldown = 0.0
+		_player.trigger_dagger_defense()
+		if not counter_target.is_winding_up and _player.dagger_cooldown <= 0.7:
+			print("PERFECT_COUNTER_OK")
+
+	# 11. Tactical Skills & Upgraded VFX Showcase (Stone Aegis, Verdure Sanctuary, Chain Lightning & Blaze Flare)
+	_player.global_position = Vector3(0.0, 0.2, -10.5)
+	_camera_rig.snap_to_target()
+	_player.scripted_aim = Vector3(0.0, 0.0, -1.0)
+	_player.ether_cells = 5.0
+	_player.conduit_heat = 0.0
+	_player.overload_timer = 0.0
+	_player.spell_cooldowns = [0.0, 0.0, 0.0]
+	var prev_g1: String = GameState.sockets["glove_1"]
+	GameState.sockets["glove_1"] = "spell_stone_aegis"
+	_player.cast_glove_spell(0)  # Stone Aegis Orbital Dome
+	GameState.sockets["glove_1"] = prev_g1
+	_player.ether_cells = 5.0
+	_player.spell_cooldowns = [0.0, 0.0, 0.0]
+	_player.cast_glove_spell(2)  # Verdure Mend Sanctuary Helix
+	_player.ether_cells = 5.0
+	_player.cast_glove_spell(1)  # Storm Arc 3D Chain Lightning
+	await get_tree().create_timer(0.14).timeout
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_save_shot(sdir + "/11_tactical_skills_vfx.png")
+	_player.shield_timer = 0.0
+	_player._shield_charges = 0
+	if _player._aegis_vfx != null and is_instance_valid(_player._aegis_vfx):
+		_player._aegis_vfx.queue_free()
+	_player._aegis_vfx = null
+	_player._sanctuary_timer = 0.0
 
 	# 4. Zone 3 Broken Terraces Chasm Traversal (Double Jump + Drop Shadow + Wall-Bounce Rune)
 	_expedition_node._zone2_started = true

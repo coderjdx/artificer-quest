@@ -30,9 +30,9 @@ Or open in Godot Editor:
 | Secondary / Defensive Skill (Dagger) | **DAGGER** (pulses on danger) | `X` | `K` |
 | Jump / Double Jump / Wall Bounce | **JUMP** | `B` | `Space` |
 | Movement Skill (Boots) | **BOOTS** | `A` | `Shift` / `L` |
-| Active Skill 1 (Glove Slot 1) | **SKILL 1** | `R` | `Q` / `1` |
-| Active Skill 2 (Glove Slot 2) | **SKILL 2** | `L` | `E` / `2` |
-| Active Skill 3 (Glove Slot 3) | **SKILL 3** | `ZR` | `C` / `3` |
+| Active Skill 1 (Glove Slot 1) | **SKILL 1** | `R` | `I` |
+| Active Skill 2 (Glove Slot 2) | **SKILL 2** | `L` | `O` |
+| Active Skill 3 (Glove Slot 3) | **SKILL 3** | `ZR` | `P` |
 | Ultimate Skill (Weapon Resonance) | **ULTIMATE** (top of arc) | `R + L` | `R` |
 | Quick Items (Tonic / Phial / Coolant) | Tap bottom-left **D-Pad Bar** | Directional Pad (`Up` / `Right` / `Down`) | `5` / `6` / `7` / `8` |
 | Interact / Confirm / Hub Tabs | **INTERACT** | `A` (`B` Back, `L`/`R` Switch Tabs) | `F` / `Enter` |
@@ -40,6 +40,7 @@ Or open in Godot Editor:
 
 ## Prototype Highlights
 - **Elunala Lumina (`ElunalaKit` on `ArtificerController`)**: Double Jump, 2× Wall Bounce, high-contrast ground drop-shadow, forward sprint lean, and dynamic camera occlusion fading on walls & pillars.
+- **Tactical *Hades*-Inspired Combat (`SkillVFX`)**: Readable red enemy ground telegraphs (`cone` cleaves, `lane` pounces, `circle` slams, jumpable shockwaves), **Perfect Dodge** (`+1 Ether Cell` & **Dash-Strike** buff), **Perfect Counter** (interrupts winding-up foes at `0.65s` CD & `+1.5 Cells`), **Flank/Air Crits**, **Aether Mark Detonation**, **Overload** (`Blaze` + `Storm`), and **Thermal Shatter** (`Blaze`/`Frost`), backed by 3D chain lightning, flame cones, orbital Stone Aegis rune plates, and Verdure Sanctuary helices.
 - **10-Socket Auracite Rig & Combat Loop**: Segmented Ether Cells, Conduit Heat (`80–99%` Overcharge window, `100%` 3.0s Thermal Overload lockout), and 12 dynamic `Element × Attack` Weapon Ultimates.
 - **Altrieds Hub & Guild Progression**: Triplanar PBR flagstone terrace framed by stratified mountain cliffs, Guild Board, Smith Torin (`+` Reinforcement & Rank D Risky Crystal Fusion), Merchant Lira (Buy/Sell), and Tavern Bram (Rank D Dice Wager).
 - **6-Zone Expanded Contract: The Quarry Ridge-Stalker (~216m)**:

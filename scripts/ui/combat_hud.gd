@@ -164,6 +164,20 @@ func spawn_damage_number(world_pos: Vector3, amount: float, elem: String, is_cri
 	_active_dmg.append({"lbl": lbl, "pos": world_pos + Vector3(randf_range(-0.3, 0.3), 0.1, randf_range(-0.3, 0.3)), "age": 0.0})
 
 
+func spawn_callout(world_pos: Vector3, text: String, col: Color) -> void:
+	if _cam_ref == null:
+		return
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.add_theme_font_size_override("font_size", 22)
+	lbl.add_theme_color_override("font_color", col)
+	lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.08))
+	lbl.add_theme_constant_override("outline_size", 5)
+	_dmg_layer.add_child(lbl)
+	lbl.reset_size()
+	_active_dmg.append({"lbl": lbl, "pos": world_pos, "age": 0.0, "life": 1.05})
+
+
 func show_pause(on: bool) -> void:
 	_pause_panel.visible = on
 	if on:
@@ -195,7 +209,8 @@ func _process(delta: float) -> void:
 		var item: Dictionary = _active_dmg[i]
 		var lbl: Label = item["lbl"]
 		item["age"] += delta
-		var t: float = item["age"] / 0.65
+		var life: float = float(item.get("life", 0.65))
+		var t: float = item["age"] / life
 		if t >= 1.0 or not is_instance_valid(lbl):
 			if is_instance_valid(lbl): lbl.queue_free()
 			_active_dmg.remove_at(i)

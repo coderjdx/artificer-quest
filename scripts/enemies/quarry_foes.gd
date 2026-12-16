@@ -14,7 +14,11 @@ enum FoeKind { SCAVENGER, QUARRY_HOUND, CROSSBOWMAN, BRUISER, CAPTAIN }
 
 var _attack_cd := 0.8
 var _windup := 0.0
+var _lunge_timer := 0.0
+var _recovery_timer := 0.0
 var _attack_phase := 0
+var _captain_cycle := 0
+var _locked_dir := Vector3.FORWARD
 var _bolt_aim_dir := Vector3.FORWARD
 var _aim_line: MeshInstance3D = null
 
@@ -66,11 +70,13 @@ class EnemyBolt extends Area3D:
 			queue_free()
 
 	func _on_body_entered(body: Node) -> void:
-		if body.is_in_group("player") and body.has_method("take_damage"):
-			var push := velocity.normalized() * 5.0
-			push.y = 0.0
-			body.take_damage(damage, push)
-			queue_free()
+		if body is ArtificerController and body.has_method("take_damage"):
+			var p := body as Node3D
+			if absf((p.global_position.y + 0.9) - global_position.y) < 0.88:
+				var push := velocity.normalized() * 5.0
+				push.y = 0.0
+				body.take_damage(damage, push)
+				queue_free()
 		elif body is StaticBody3D:
 			queue_free()
 
@@ -339,6 +345,15 @@ func _build_captain_visual() -> void:
 		_add_part(blade, Vector3(sx, 1.14, -0.34), steel_mat, Vector3(0.35, 0.0, 0.0))
 
 
+func _on_interrupted() -> void:
+	_windup = 0.0
+	_lunge_timer = 0.0
+	_recovery_timer = 0.65
+	_attack_cd = 1.45
+	if _aim_line != null:
+		_aim_line.visible = false
+
+
 func _tick_ai(delta: float) -> void:
 	if target_player == null or not is_instance_valid(target_player):
 		return
@@ -348,21 +363,34 @@ func _tick_ai(delta: float) -> void:
 	else:
 		velocity.y = 0.0
 
+	if _recovery_timer > 0.0:
+		_recovery_timer -= delta
+		velocity.x = _knockback.x
+		velocity.z = _knockback.z
+		_knockback = _knockback.move_toward(Vector3.ZERO, 18.0 * delta)
+		move_and_slide()
+		return
+
 	var to_p := target_player.global_position - global_position
 	var flat := Vector3(to_p.x, 0.0, to_p.z)
 	var dist := flat.length()
 	var dir := flat.normalized() if dist > 0.01 else Vector3.FORWARD
 
-	rotation.y = lerp_angle(rotation.y, atan2(-dir.x, -dir.z), minf(1.0, delta * 9.0))
+	if not is_winding_up and _lunge_timer <= 0.0:
+		rotation.y = lerp_angle(rotation.y, atan2(-dir.x, -dir.z), minf(1.0, delta * 9.0))
 	_attack_cd = maxf(0.0, _attack_cd - delta)
 
 	match foe_kind:
 		FoeKind.CROSSBOWMAN:
 			_tick_crossbowman(delta, dist, dir)
+		FoeKind.QUARRY_HOUND:
+			_tick_hound(delta, dist, dir)
+		FoeKind.BRUISER:
+			_tick_bruiser(delta, dist, dir)
 		FoeKind.CAPTAIN:
 			_tick_captain(delta, dist, dir)
 		_:
-			_tick_melee_foe(delta, dist, dir)
+			_tick_scavenger(delta, dist, dir)
 
 	velocity.x += _knockback.x
 	velocity.z += _knockback.z
@@ -370,60 +398,186 @@ func _tick_ai(delta: float) -> void:
 	move_and_slide()
 
 
-func _tick_melee_foe(delta: float, dist: float, dir: Vector3) -> void:
-	var strike_range := 2.35 if foe_kind == FoeKind.BRUISER else 1.85
-	var windup_dur := 0.72 if foe_kind == FoeKind.BRUISER else 0.52
-	var lunge_spd := 7.2 if foe_kind == FoeKind.BRUISER else 6.0
+func _clear_telegraph() -> void:
+	if _active_telegraph != null and is_instance_valid(_active_telegraph):
+		_active_telegraph.queue_free()
+	_active_telegraph = null
 
+
+func _emit_jumpable_shockwave(radius: float, dmg: float) -> void:
+	var parent := get_parent()
+	if parent == null:
+		return
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.80
+	tm.outer_radius = 1.0
+	ring.mesh = tm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.24, 0.16, 0.90)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.22, 0.14)
+	mat.emission_energy_multiplier = 3.4
+	ring.material_override = mat
+	ring.position = global_position + Vector3(0.0, 0.18, 0.0)
+	ring.scale = Vector3(1.0, 0.45, 1.0)
+	parent.add_child(ring)
+
+	var origin := global_position
+	var tw := ring.create_tween()
+	tw.tween_method(func(r: float) -> void:
+		ring.scale = Vector3(r, 0.45, r)
+		if target_player != null and is_instance_valid(target_player):
+			var d := Vector2(target_player.global_position.x - origin.x, target_player.global_position.z - origin.z).length()
+			if absf(d - r) < 0.85 and target_player.global_position.y < origin.y + 0.95:
+				target_player.take_damage(dmg, (target_player.global_position - origin).normalized() * 6.5)
+	, 1.0, radius, 0.62)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.14)
+	tw.chain().tween_callback(ring.queue_free)
+
+
+func _tick_scavenger(delta: float, dist: float, dir: Vector3) -> void:
+	var spd := move_speed * get_speed_mult()
 	if _windup > 0.0:
 		_windup -= delta
 		velocity.x = 0.0
 		velocity.z = 0.0
 		if _windup <= 0.0:
+			is_winding_up = false
 			_set_melee_danger(false)
-			if dist < strike_range + 0.85 and absf(target_player.global_position.y - global_position.y) < 1.35:
-				target_player.take_damage(contact_damage, dir * lunge_spd)
-			_attack_cd = 1.65 if foe_kind == FoeKind.BRUISER else 1.35
+			_clear_telegraph()
+			# Forward step cleave in locked direction
+			velocity.x = _locked_dir.x * 6.5
+			velocity.z = _locked_dir.z * 6.5
+			var to_p := target_player.global_position - global_position
+			var flat := Vector3(to_p.x, 0.0, to_p.z)
+			if flat.length() < 3.0 and (flat.length() < 0.8 or flat.normalized().dot(_locked_dir) > 0.32) and absf(to_p.y) < 1.35:
+				target_player.take_damage(contact_damage, _locked_dir * 6.0)
+			_recovery_timer = 0.45
+			_attack_cd = 1.35
 		return
 
-	if dist > strike_range:
-		velocity.x = dir.x * move_speed
-		velocity.z = dir.z * move_speed
+	if dist > 2.2:
+		velocity.x = dir.x * spd
+		velocity.z = dir.z * spd
 	else:
 		velocity.x = 0.0
 		velocity.z = 0.0
 		if _attack_cd <= 0.0:
-			_windup = windup_dur
+			is_winding_up = true
+			_windup = 0.62
+			_locked_dir = dir
+			rotation.y = atan2(-_locked_dir.x, -_locked_dir.z)
 			_set_melee_danger(true)
+			_active_telegraph = SkillVFX.spawn_ground_telegraph(get_parent(), "cone", global_position, _locked_dir, Vector3(44.0, 0.1, 2.9), 0.62)
 
 
-func _tick_crossbowman(delta: float, dist: float, dir: Vector3) -> void:
+func _tick_hound(delta: float, dist: float, dir: Vector3) -> void:
+	var spd := move_speed * get_speed_mult()
+	if _lunge_timer > 0.0:
+		_lunge_timer -= delta
+		velocity.x = _locked_dir.x * 14.5
+		velocity.z = _locked_dir.z * 14.5
+		if dist < 1.65 and absf(target_player.global_position.y - global_position.y) < 1.35:
+			target_player.take_damage(contact_damage, _locked_dir * 7.0)
+			_lunge_timer = 0.0
+		if _lunge_timer <= 0.0:
+			_recovery_timer = 0.60
+			_attack_cd = 1.45
+		return
+
 	if _windup > 0.0:
 		_windup -= delta
 		velocity.x = 0.0
 		velocity.z = 0.0
+		if _windup <= 0.0:
+			is_winding_up = false
+			_set_melee_danger(false)
+			_clear_telegraph()
+			_lunge_timer = 0.30
+		return
+
+	if dist > 4.4:
+		velocity.x = dir.x * spd
+		velocity.z = dir.z * spd
+	else:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		if _attack_cd <= 0.0:
+			is_winding_up = true
+			_windup = 0.58
+			_locked_dir = dir
+			rotation.y = atan2(-_locked_dir.x, -_locked_dir.z)
+			_set_melee_danger(true)
+			_active_telegraph = SkillVFX.spawn_ground_telegraph(get_parent(), "lane", global_position, _locked_dir, Vector3(1.5, 0.1, 5.4), 0.58)
+
+
+func _tick_bruiser(delta: float, dist: float, dir: Vector3) -> void:
+	var spd := move_speed * get_speed_mult()
+	if _windup > 0.0:
+		_windup -= delta
+		velocity.x = 0.0
+		velocity.z = 0.0
+		if _windup <= 0.0:
+			is_winding_up = false
+			_set_melee_danger(false)
+			_clear_telegraph()
+			if dist < 3.4 and absf(target_player.global_position.y - global_position.y) < 1.5:
+				target_player.take_damage(contact_damage, dir * 8.5)
+			_emit_jumpable_shockwave(6.4, contact_damage * 0.78)
+			_recovery_timer = 0.90
+			_attack_cd = 1.85
+		return
+
+	if dist > 2.8:
+		velocity.x = dir.x * spd
+		velocity.z = dir.z * spd
+	else:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		if _attack_cd <= 0.0:
+			is_winding_up = true
+			_windup = 0.88
+			_locked_dir = dir
+			_set_melee_danger(true)
+			_active_telegraph = SkillVFX.spawn_ground_telegraph(get_parent(), "circle", global_position, _locked_dir, Vector3(3.4, 0.1, 3.4), 0.88)
+
+
+func _tick_crossbowman(delta: float, dist: float, dir: Vector3) -> void:
+	var spd := move_speed * get_speed_mult()
+	if _windup > 0.0:
+		_windup -= delta
+		velocity.x = 0.0
+		velocity.z = 0.0
+		if _windup > 0.25:
+			# Track early aim, then lock final 0.25s so side-stepping or Gale-Step evades!
+			_bolt_aim_dir = dir
+			rotation.y = lerp_angle(rotation.y, atan2(-dir.x, -dir.z), minf(1.0, delta * 10.0))
 		if _aim_line != null:
 			_aim_line.visible = true
 		if _windup <= 0.0:
+			is_winding_up = false
 			if _aim_line != null:
 				_aim_line.visible = false
 			_set_melee_danger(false)
 			_fire_crossbow_bolt(_bolt_aim_dir)
-			_attack_cd = 2.05
+			_recovery_timer = 0.35
+			_attack_cd = 2.0
 		return
 
 	if dist < 5.5:
-		# Kite back slowly when player presses in
-		velocity.x = -dir.x * (move_speed * 0.78)
-		velocity.z = -dir.z * (move_speed * 0.78)
+		velocity.x = -dir.x * (spd * 0.78)
+		velocity.z = -dir.z * (spd * 0.78)
 	elif dist > 13.5:
-		velocity.x = dir.x * move_speed
-		velocity.z = dir.z * move_speed
+		velocity.x = dir.x * spd
+		velocity.z = dir.z * spd
 	else:
 		velocity.x = 0.0
 		velocity.z = 0.0
 		if _attack_cd <= 0.0:
-			_windup = 0.65
+			is_winding_up = true
+			_windup = 0.78
 			_bolt_aim_dir = dir
 			_set_melee_danger(true)
 
@@ -433,47 +587,70 @@ func _fire_crossbow_bolt(dir: Vector3) -> void:
 	if parent == null:
 		return
 	var spawn_pos := global_position + Vector3(0.0, 1.05, 0.0) + dir * 0.85
-	var bolt := EnemyBolt.new(spawn_pos, dir * 16.5, contact_damage)
+	var bolt := EnemyBolt.new(spawn_pos, dir * 18.0, contact_damage)
 	parent.add_child(bolt)
 
 
 func _tick_captain(delta: float, dist: float, dir: Vector3) -> void:
-	if _windup > 0.0:
-		_windup -= delta
-		if _attack_phase == 1:
-			# Charging cleave lunge
-			velocity.x = _bolt_aim_dir.x * 10.5
-			velocity.z = _bolt_aim_dir.z * 10.5
-			if _windup <= 0.0:
-				_set_melee_danger(false)
-				if dist < 3.2 and absf(target_player.global_position.y - global_position.y) < 1.5:
-					target_player.take_damage(contact_damage * 1.15, dir * 8.5)
-				_attack_phase = 0
-				_attack_cd = 1.4
-		else:
-			velocity.x = 0.0
-			velocity.z = 0.0
-			if _windup <= 0.0:
-				# Execute spinning twin-axe cleave or transition into dash cleave
-				if dist < 3.3 and absf(target_player.global_position.y - global_position.y) < 1.5:
-					target_player.take_damage(contact_damage, dir * 7.5)
-				_set_melee_danger(false)
-				_attack_cd = 1.25
+	var spd := move_speed * get_speed_mult()
+	if _lunge_timer > 0.0:
+		_lunge_timer -= delta
+		velocity.x = _locked_dir.x * 13.5
+		velocity.z = _locked_dir.z * 13.5
+		if dist < 2.2 and absf(target_player.global_position.y - global_position.y) < 1.5:
+			target_player.take_damage(contact_damage * 1.15, _locked_dir * 9.0)
+			_lunge_timer = 0.0
+		if _lunge_timer <= 0.0:
+			_recovery_timer = 0.65
+			_attack_cd = 1.2
 		return
 
-	if dist > 2.6:
-		velocity.x = dir.x * move_speed
-		velocity.z = dir.z * move_speed
-		if dist < 7.5 and _attack_cd <= 0.0:
-			# Gap-closer cleave dash
-			_attack_phase = 1
-			_bolt_aim_dir = dir
-			_windup = 0.55
-			_set_melee_danger(true)
+	if _windup > 0.0:
+		_windup -= delta
+		velocity.x = 0.0
+		velocity.z = 0.0
+		if _windup <= 0.0:
+			is_winding_up = false
+			_set_melee_danger(false)
+			_clear_telegraph()
+			match _attack_phase:
+				0:  # Crimson Charge Lane
+					_lunge_timer = 0.42
+				1:  # Whirlwind Cleave Circle
+					SkillVFX.spawn_dagger_slash_arc(get_parent(), global_position, _locked_dir, Color(1.0, 0.30, 0.20), false)
+					if dist < 3.7 and absf(target_player.global_position.y - global_position.y) < 1.5:
+						target_player.take_damage(contact_damage, dir * 8.0)
+					_recovery_timer = 0.65
+					_attack_cd = 1.25
+				_:  # Shattering Slam Shockwave
+					if dist < 3.4 and absf(target_player.global_position.y - global_position.y) < 1.5:
+						target_player.take_damage(contact_damage * 1.15, dir * 9.0)
+					_emit_jumpable_shockwave(7.8, contact_damage * 0.85)
+					_recovery_timer = 0.85
+					_attack_cd = 1.45
+		return
+
+	var trigger_dist := 7.8 if (_captain_cycle % 3) == 0 else 3.1
+	if dist > trigger_dist:
+		velocity.x = dir.x * spd
+		velocity.z = dir.z * spd
 	else:
 		velocity.x = 0.0
 		velocity.z = 0.0
 		if _attack_cd <= 0.0:
-			_attack_phase = 0
-			_windup = 0.60
+			_attack_phase = _captain_cycle % 3
+			_captain_cycle += 1
+			is_winding_up = true
+			_locked_dir = dir
+			rotation.y = atan2(-_locked_dir.x, -_locked_dir.z)
 			_set_melee_danger(true)
+			match _attack_phase:
+				0:
+					_windup = 0.72
+					_active_telegraph = SkillVFX.spawn_ground_telegraph(get_parent(), "lane", global_position, _locked_dir, Vector3(2.2, 0.1, 8.0), 0.72)
+				1:
+					_windup = 0.82
+					_active_telegraph = SkillVFX.spawn_ground_telegraph(get_parent(), "circle", global_position, _locked_dir, Vector3(3.6, 0.1, 3.6), 0.82)
+				_:
+					_windup = 0.85
+					_active_telegraph = SkillVFX.spawn_ground_telegraph(get_parent(), "circle", global_position, _locked_dir, Vector3(3.4, 0.1, 3.4), 0.85, Color(1.0, 0.42, 0.14, 0.55))
