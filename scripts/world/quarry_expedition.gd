@@ -87,26 +87,42 @@ func build_expedition(player_ref: ArtificerController) -> void:
 
 
 func _setup_lighting() -> void:
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.16, 0.26, 0.44)
+	sky_mat.sky_horizon_color = Color(0.46, 0.55, 0.68)
+	sky_mat.ground_bottom_color = Color(0.20, 0.18, 0.16)
+	sky_mat.ground_horizon_color = Color(0.36, 0.34, 0.31)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.24, 0.34, 0.48)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.68, 0.74, 0.84)
-	env.ambient_light_energy = 0.78
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.38
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
-	env.glow_intensity = 0.48
+	env.glow_hdr_threshold = 1.35
+	env.glow_intensity = 0.35
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.92, 0.80)
-	sun.light_energy = 1.75
+	sun.light_color = Color(1.0, 0.92, 0.82)
+	sun.light_energy = 1.20
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 75.0
 	sun.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
 	add_child(sun)
+
+	var rim := DirectionalLight3D.new()
+	rim.light_color = Color(0.64, 0.78, 0.98)
+	rim.light_energy = 0.35
+	rim.shadow_enabled = false
+	rim.rotation_degrees = Vector3(-34.0, -140.0, 0.0)
+	add_child(rim)
 
 
 func _add_solid_block(parent: Node3D, pos: Vector3, sz: Vector3, col: Color, occludable: bool = false, wall_bounce: bool = false) -> StaticBody3D:

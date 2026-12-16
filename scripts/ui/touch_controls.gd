@@ -191,10 +191,7 @@ func _process(delta: float) -> void:
 		_danger_pulse += delta * 7.5
 		queue_redraw()
 	if _bow_finger != -1 and player != null:
-		_bow_hold_time += delta
-		if _bow_hold_time >= 0.50 and player.bow_cooldown <= 0.0:
-			player.fire_bow(true)
-			_bow_hold_time = 0.0
+		_bow_hold_time = player.charge_hold_time if player.is_charging_bow else (_bow_hold_time + delta)
 		queue_redraw()
 
 
@@ -257,6 +254,7 @@ func _handle_pointer_down(idx: int, pos: Vector2) -> void:
 				_bow_origin = _btn_rects["bow"]["center"]
 				_bow_hold_time = 0.0
 				player.touch_aim_active = true
+				player.touch_bow_charging = true
 		else:
 			_trigger_button_action(hit_btn)
 		queue_redraw()
@@ -300,10 +298,9 @@ func _handle_pointer_up(idx: int) -> void:
 		_bow_finger = -1
 		_btn_rects["bow"]["active"] = false
 		_btn_fingers.erase(idx)
-		var full_draw := _bow_hold_time >= 0.34
 		_bow_hold_time = 0.0
+		player.touch_bow_charging = false
 		player.touch_aim_active = false
-		player.fire_bow(full_draw)
 		queue_redraw()
 	elif _btn_fingers.has(idx):
 		var bid: String = _btn_fingers[idx]

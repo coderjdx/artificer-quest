@@ -54,6 +54,7 @@ var _stone_dropping := false
 var touch_move_vec := Vector2.ZERO
 var touch_aim_vec := Vector2.ZERO
 var touch_aim_active := false
+var touch_bow_charging := false
 var touch_ui_capturing_mouse := false
 var scripted_move := Vector3.ZERO
 var scripted_aim := Vector3.ZERO
@@ -65,13 +66,42 @@ var _model_pivot: Node3D = null
 var _skeleton: Skeleton3D = null
 var _rest_rot: Dictionary = {}
 var _global_rest_basis: Dictionary = {}
+var _global_rest_pos: Dictionary = {}
+var _bone_pose_cur: Dictionary = {}
+var _hips_offset_cur := Vector3.ZERO
+var _rest_ua_dir_L := Vector3.DOWN
+var _rest_la_dir_L := Vector3.DOWN
+var _rest_hand_dir_L := Vector3.DOWN
+var _rest_ua_dir_R := Vector3.DOWN
+var _rest_la_dir_R := Vector3.DOWN
+var _rest_hand_dir_R := Vector3.DOWN
+var _rest_ul_dir_L := Vector3.DOWN
+var _rest_ll_dir_L := Vector3.DOWN
+var _rest_ul_dir_R := Vector3.DOWN
+var _rest_ll_dir_R := Vector3.DOWN
+
 var _aim_dir := Vector3(0.0, 0.0, -1.0)
 var _run_cycle := 0.0
 var _idle_time := 0.0
 var _recoil_timer := 0.0
 var _dagger_anim_timer := 0.0
+var _spell_anim_timer := 0.0
+var _combat_stance_timer := 0.0
+var _land_timer := 0.0
+var _was_on_floor := true
+var _double_jump_spin := 0.0
 var _nearby_interactable: Node3D = null
+
+var _bow_mount: Node3D = null
 var _dagger_mesh: Node3D = null
+var _hip_dagger_node: Node3D = null
+var _nocked_arrow_node: Node3D = null
+var _drawn_string_mesh: MeshInstance3D = null
+var _drawn_string_im: ImmediateMesh = null
+var _static_string_mesh: MeshInstance3D = null
+var _static_string_surf := -1
+var _static_string_mat: Material = null
+var _hidden_string_mat: StandardMaterial3D = null
 
 
 func _ready() -> void:
@@ -119,26 +149,189 @@ func _load_character_model() -> void:
 			"Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
 			"Shoulder.L", "UpperArm.L", "LowerArm.L", "Hand.L",
 			"Shoulder.R", "UpperArm.R", "LowerArm.R", "Hand.R",
-			"UpperLeg.L", "LowerLeg.L", "UpperLeg.R", "LowerLeg.R",
-			"Hair_Back_C_01", "Hair_Back_L_01", "Hair_Back_R_01",
-			"Hair_Back_C_02", "Hair_Back_L_02", "Hair_Back_R_02",
-			"Skirt_Front_01", "Skirt_Back_01", "Skirt_L_01", "Skirt_R_01",
+			"Thumb_01.L", "Thumb_02.L", "Index_01.L", "Index_02.L",
+			"Middle_01.L", "Middle_02.L", "Ring_01.L", "Ring_02.L", "Pinky_01.L", "Pinky_02.L",
+			"Thumb_01.R", "Thumb_02.R", "Index_01.R", "Index_02.R",
+			"Middle_01.R", "Middle_02.R", "Ring_01.R", "Ring_02.R", "Pinky_01.R", "Pinky_02.R",
+			"UpperLeg.L", "LowerLeg.L", "Foot.L", "Toe.L",
+			"UpperLeg.R", "LowerLeg.R", "Foot.R", "Toe.R",
+			"Hair_Braid_L_01", "Hair_Braid_L_02", "Hair_Braid_R_01", "Hair_Braid_R_02",
+			"Hair_Back_C_01", "Hair_Back_C_02", "Hair_Back_C_03",
+			"Hair_Back_L_01", "Hair_Back_L_02", "Hair_Back_L_03",
+			"Hair_Back_R_01", "Hair_Back_R_02", "Hair_Back_R_03",
+			"Skirt_Front_01", "Skirt_Front_02", "Skirt_Back_01", "Skirt_Back_02",
+			"Skirt_L_01", "Skirt_L_02", "Skirt_R_01", "Skirt_R_02",
+			"Socket_Bow_Hand_L", "Socket_Weapon_Hand_R",
 		]
 		for bname in tracked:
 			var idx := _skeleton.find_bone(bname)
 			if idx >= 0:
-				_rest_rot[bname] = Quaternion(_skeleton.get_bone_rest(idx).basis)
-				_global_rest_basis[bname] = _skeleton.get_bone_global_rest(idx).basis
+				var q_rest := Quaternion(_skeleton.get_bone_rest(idx).basis)
+				_rest_rot[bname] = q_rest
+				_bone_pose_cur[bname] = q_rest
+				var grest := _skeleton.get_bone_global_rest(idx)
+				_global_rest_basis[bname] = grest.basis
+				_global_rest_pos[bname] = grest.origin
 
-	# Visible off-hand dagger preview during defensive counterplay
-	var dps := load("res://assets/models/spellblade_dagger.glb") as PackedScene
-	if dps:
-		_dagger_mesh = dps.instantiate()
-		_dagger_mesh.scale = Vector3.ONE * 1.4
-		_dagger_mesh.position = Vector3(0.35, 1.05, -0.45)
-		_dagger_mesh.rotation = Vector3(PI * 0.5, 0.0, -0.35)
+		_rest_ua_dir_L = _dir_between("UpperArm.L", "LowerArm.L")
+		_rest_la_dir_L = _dir_between("LowerArm.L", "Hand.L")
+		_rest_hand_dir_L = _dir_between("Hand.L", "Socket_Bow_Hand_L")
+		_rest_ua_dir_R = _dir_between("UpperArm.R", "LowerArm.R")
+		_rest_la_dir_R = _dir_between("LowerArm.R", "Hand.R")
+		_rest_hand_dir_R = _dir_between("Hand.R", "Socket_Weapon_Hand_R")
+		_rest_ul_dir_L = _dir_between("UpperLeg.L", "LowerLeg.L")
+		_rest_ll_dir_L = _dir_between("LowerLeg.L", "Foot.L")
+		_rest_ul_dir_R = _dir_between("UpperLeg.R", "LowerLeg.R")
+		_rest_ll_dir_R = _dir_between("LowerLeg.R", "Foot.R")
+
+		_setup_hand_weapons(inst)
+
+
+func _dir_between(a_name: String, b_name: String) -> Vector3:
+	if not _global_rest_pos.has(a_name) or not _global_rest_pos.has(b_name):
+		return Vector3.DOWN
+	var d: Vector3 = (_global_rest_pos[b_name] as Vector3) - (_global_rest_pos[a_name] as Vector3)
+	return d.normalized() if d.length_squared() > 1e-6 else Vector3.DOWN
+
+
+func _find_node_named(n: Node, target_name: String) -> Node3D:
+	if n is Node3D and n.name == target_name:
+		return n as Node3D
+	for c in n.get_children():
+		var r := _find_node_named(c, target_name)
+		if r != null:
+			return r
+	return null
+
+
+func _setup_hand_weapons(inst: Node) -> void:
+	# Hide any static A-pose bow if present; track hip dagger visibility
+	var legacy_bow := _find_node_named(inst, "Spellblade_Bow")
+	if legacy_bow != null:
+		legacy_bow.visible = false
+	_hip_dagger_node = _find_node_named(inst, "Spellblade_Dagger")
+
+	# 1. Mount Ornate Recurve Bow cleanly inside Left Hand palm (Socket_Bow_Hand_L)
+	if _skeleton.find_bone("Socket_Bow_Hand_L") >= 0:
+		var bow_attach := BoneAttachment3D.new()
+		bow_attach.name = "BowHandAttachment"
+		bow_attach.bone_name = "Socket_Bow_Hand_L"
+		_skeleton.add_child(bow_attach)
+
+		_bow_mount = Node3D.new()
+		_bow_mount.name = "BowMount"
+		var sock_l_basis: Basis = _global_rest_basis["Socket_Bow_Hand_L"]
+		var desired_bow_basis := _make_frame(_rest_hand_dir_L, Vector3(0.0, 0.0, 1.0))
+		_bow_mount.transform.basis = sock_l_basis.inverse() * desired_bow_basis
+		# Offset slightly along Bow +Z so the grip centers inside curled fingers
+		_bow_mount.position = _bow_mount.transform.basis * Vector3(0.0, 0.0, 0.014)
+		bow_attach.add_child(_bow_mount)
+
+		var bps := load("res://assets/models/spellblade_bow.glb") as PackedScene
+		if bps != null:
+			var b_inst := bps.instantiate()
+			_bow_mount.add_child(b_inst)
+			_locate_static_bowstring(b_inst)
+
+		_create_draw_arrow_vfx(_bow_mount)
+
+	# 2. Mount Off-Hand Dagger cleanly inside Right Hand palm (Socket_Weapon_Hand_R)
+	if _skeleton.find_bone("Socket_Weapon_Hand_R") >= 0:
+		var dag_attach := BoneAttachment3D.new()
+		dag_attach.name = "DaggerHandAttachment"
+		dag_attach.bone_name = "Socket_Weapon_Hand_R"
+		_skeleton.add_child(dag_attach)
+
+		_dagger_mesh = Node3D.new()
+		_dagger_mesh.name = "DaggerMount"
 		_dagger_mesh.visible = false
-		_model_pivot.add_child(_dagger_mesh)
+		var sock_r_basis: Basis = _global_rest_basis["Socket_Weapon_Hand_R"]
+		var blade_fwd := (Vector3(0.0, 0.0, 1.0) * 0.85 + _rest_hand_dir_R * 0.52).normalized()
+		var desired_dag_basis := _make_frame_yz(-blade_fwd, Vector3(-1.0, 0.25, 0.0))
+		_dagger_mesh.transform.basis = sock_r_basis.inverse() * desired_dag_basis
+		dag_attach.add_child(_dagger_mesh)
+
+		var dps := load("res://assets/models/spellblade_dagger.glb") as PackedScene
+		if dps != null:
+			var d_inst := dps.instantiate()
+			d_inst.position = Vector3(0.0, -0.052, 0.0)
+			d_inst.scale = Vector3.ONE * 1.15
+			_dagger_mesh.add_child(d_inst)
+
+
+func _locate_static_bowstring(n: Node) -> void:
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+		var mi := n as MeshInstance3D
+		for si in mi.mesh.get_surface_count():
+			var mat := mi.get_active_material(si)
+			var is_string_mat := (mat != null and "bowstring" in mat.resource_name.to_lower())
+			var mdt := MeshDataTool.new()
+			var is_string_geom := false
+			if mi.mesh is ArrayMesh and mdt.create_from_surface(mi.mesh as ArrayMesh, si) == OK and mdt.get_vertex_count() > 0:
+				var max_z := -99.0
+				for vi in mdt.get_vertex_count():
+					max_z = maxf(max_z, mdt.get_vertex(vi).z)
+				if max_z < -0.14:
+					is_string_geom = true
+			if is_string_mat or is_string_geom:
+				_static_string_mesh = mi
+				_static_string_surf = si
+				_static_string_mat = mat
+				return
+	for c in n.get_children():
+		_locate_static_bowstring(c)
+
+
+func _create_draw_arrow_vfx(bow_mount: Node3D) -> void:
+	_nocked_arrow_node = Node3D.new()
+	_nocked_arrow_node.name = "NockedArrow"
+	_nocked_arrow_node.visible = false
+	bow_mount.add_child(_nocked_arrow_node)
+
+	var shaft := MeshInstance3D.new()
+	var scyl := CylinderMesh.new()
+	scyl.top_radius = 0.0032
+	scyl.bottom_radius = 0.0032
+	scyl.height = 0.68
+	shaft.mesh = scyl
+	shaft.rotation.x = PI * 0.5
+	shaft.position = Vector3(0.0, 0.0, 0.34)
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color(0.45, 0.26, 0.14)
+	smat.roughness = 0.45
+	shaft.material_override = smat
+	_nocked_arrow_node.add_child(shaft)
+
+	var tip := MeshInstance3D.new()
+	var tcone := CylinderMesh.new()
+	tcone.top_radius = 0.0
+	tcone.bottom_radius = 0.012
+	tcone.height = 0.065
+	tip.mesh = tcone
+	tip.rotation.x = PI * 0.5
+	tip.position = Vector3(0.0, 0.0, 0.70)
+	var tmat := StandardMaterial3D.new()
+	tmat.albedo_color = Color(1.0, 0.65, 0.22)
+	tmat.emission_enabled = true
+	tmat.emission = Color(1.0, 0.52, 0.14)
+	tmat.emission_energy_multiplier = 2.6
+	tip.material_override = tmat
+	_nocked_arrow_node.add_child(tip)
+
+	_drawn_string_im = ImmediateMesh.new()
+	_drawn_string_mesh = MeshInstance3D.new()
+	_drawn_string_mesh.mesh = _drawn_string_im
+	_drawn_string_mesh.visible = false
+	var st_mat := StandardMaterial3D.new()
+	st_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	st_mat.albedo_color = Color(1.0, 0.88, 0.56)
+	_drawn_string_mesh.material_override = st_mat
+	bow_mount.add_child(_drawn_string_mesh)
+
+	_hidden_string_mat = StandardMaterial3D.new()
+	_hidden_string_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_hidden_string_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_hidden_string_mat.albedo_color = Color(0.0, 0.0, 0.0, 0.0)
 
 
 func _find_skel(n: Node) -> Skeleton3D:
@@ -221,7 +414,11 @@ func _physics_process(delta: float) -> void:
 		velocity.z = move_world.z * spd
 
 	# 3. Gravity, Jump, Double Jump & Wall Bounce
-	if is_on_floor():
+	var on_floor_now := is_on_floor()
+	if on_floor_now:
+		if not _was_on_floor:
+			_land_timer = 0.22
+			_double_jump_spin = 0.0
 		if _stone_dropping:
 			_stone_dropping = false
 			_detonate_stone_drop()
@@ -234,6 +431,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= GRAVITY * delta
 		if _stone_dropping:
 			velocity.y = minf(velocity.y, -24.0)
+	_was_on_floor = on_floor_now
 
 	if Input.is_action_just_pressed("jump"):
 		try_jump(move_world)
@@ -271,9 +469,9 @@ func _physics_process(delta: float) -> void:
 	var desired_yaw := atan2(-_aim_dir.x, -_aim_dir.z)
 	_model_pivot.rotation.y = lerp_angle(_model_pivot.rotation.y, desired_yaw, minf(1.0, delta * 15.0))
 
-	# 5. Combat Actions (Keyboard / Gamepad / Mouse)
+	# 5. Combat Actions (Keyboard / Gamepad / Mouse / Touch)
 	if combat_enabled:
-		var attack_held := Input.is_action_pressed("bow_fire") or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not touch_ui_capturing_mouse)
+		var attack_held := Input.is_action_pressed("bow_fire") or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not touch_ui_capturing_mouse) or touch_bow_charging
 		var attack_just_pressed := attack_held and not _attack_held_prev
 		_attack_held_prev = attack_held
 
@@ -290,10 +488,11 @@ func _physics_process(delta: float) -> void:
 				charge_hold_time += delta
 				if bow_cooldown <= 0.0 and charge_hold_time >= 0.48:
 					fire_bow(true)
+					charge_hold_time = 0.0
 		else:
 			_attack_consumed_by_dagger = false
 			if is_charging_bow:
-				var full_draw := charge_hold_time >= 0.36
+				var full_draw := charge_hold_time >= 0.34
 				is_charging_bow = false
 				charge_hold_time = 0.0
 				if bow_cooldown <= 0.0:
@@ -326,10 +525,17 @@ func _tick_timers_and_resources(delta: float) -> void:
 	if invuln_timer > 0.0: invuln_timer = maxf(0.0, invuln_timer - delta)
 	if speed_boost_timer > 0.0: speed_boost_timer = maxf(0.0, speed_boost_timer - delta)
 	if _recoil_timer > 0.0: _recoil_timer = maxf(0.0, _recoil_timer - delta)
+	if _spell_anim_timer > 0.0: _spell_anim_timer = maxf(0.0, _spell_anim_timer - delta)
+	if _combat_stance_timer > 0.0: _combat_stance_timer = maxf(0.0, _combat_stance_timer - delta)
+	if _land_timer > 0.0: _land_timer = maxf(0.0, _land_timer - delta)
+	if _double_jump_spin > 0.0: _double_jump_spin = maxf(0.0, _double_jump_spin - delta * 14.0)
 	if _dagger_anim_timer > 0.0:
-		_dagger_anim_timer -= delta
-		if _dagger_anim_timer <= 0.0 and _dagger_mesh:
-			_dagger_mesh.visible = false
+		_dagger_anim_timer = maxf(0.0, _dagger_anim_timer - delta)
+	var dagger_drawn := _dagger_anim_timer > 0.0
+	if _dagger_mesh:
+		_dagger_mesh.visible = dagger_drawn
+	if _hip_dagger_node:
+		_hip_dagger_node.visible = not dagger_drawn
 	for i in 3:
 		if spell_cooldowns[i] > 0.0:
 			spell_cooldowns[i] = maxf(0.0, spell_cooldowns[i] - delta)
@@ -386,6 +592,7 @@ func try_jump(move_dir_override: Vector3 = Vector3.ZERO) -> void:
 	elif _jumps_left > 0:
 		_jumps_left -= 1
 		velocity.y = kit.double_jump_velocity
+		_double_jump_spin = TAU
 		sfx_requested.emit("double_jump")
 
 
@@ -413,7 +620,8 @@ func fire_bow(full_draw: bool = false) -> void:
 	if not combat_enabled or projectile_container == null or bow_cooldown > 0.0:
 		return
 	bow_cooldown = 0.42 if full_draw else 0.28
-	_recoil_timer = 0.20
+	_recoil_timer = 0.24
+	_combat_stance_timer = 2.6
 	sfx_requested.emit("bow")
 
 	var elem_cid: String = GameState.sockets["bow_element"]
@@ -537,9 +745,12 @@ func _deal_dagger_aoe(dmg: float, posture: float, impulse_speed: float, elem: St
 
 func _perform_quick_dagger_slash() -> void:
 	bow_cooldown = 0.30
-	_dagger_anim_timer = 0.26
+	_dagger_anim_timer = 0.28
+	_combat_stance_timer = 2.6
 	if _dagger_mesh:
 		_dagger_mesh.visible = true
+	if _hip_dagger_node:
+		_hip_dagger_node.visible = false
 	sfx_requested.emit("parry")
 	_spawn_ring_vfx(Color(0.38, 0.86, 1.0), 2.4)
 	if _deal_dagger_aoe(GameState.get_dagger_attack(), 14.0, 4.5, "kinetic", false):
@@ -554,8 +765,11 @@ func trigger_dagger_defense() -> void:
 	var dag_cid: String = GameState.sockets["dagger_defense"]
 	dagger_cooldown = 1.4
 	_dagger_anim_timer = 0.36
+	_combat_stance_timer = 2.6
 	if _dagger_mesh:
 		_dagger_mesh.visible = true
+	if _hip_dagger_node:
+		_hip_dagger_node.visible = false
 
 	var siphon_bonus := 0.5 if GameState.has_passive("pas_kinetic_siphon") else 0.0
 
@@ -659,6 +873,8 @@ func cast_glove_spell(slot_idx: int) -> void:
 
 	ether_cells -= cost
 	spell_cooldowns[slot_idx] = float(info.get("cd", 2.0))
+	_spell_anim_timer = 0.40
+	_combat_stance_timer = 2.6
 	var heat_gain: float = float(info.get("heat", 18.0)) * GameState.get_crystal_heat_mult(cid)
 	var power_mult := GameState.get_crystal_power_mult(cid)
 	conduit_heat = minf(100.0, conduit_heat + heat_gain)
@@ -735,6 +951,8 @@ func trigger_weapon_ultimate() -> void:
 	overload_timer = 0.0
 	invuln_timer = maxf(invuln_timer, 0.85)
 	_recoil_timer = 0.35
+	_spell_anim_timer = 0.55
+	_combat_stance_timer = 3.0
 	sfx_requested.emit("ultimate")
 	if camera_rig != null:
 		camera_rig.add_trauma(0.55)
@@ -834,77 +1052,315 @@ func _spawn_ring_vfx(col: Color, max_scale: float) -> void:
 	tw.chain().tween_callback(ring.queue_free)
 
 
-func _pose_bone(bname: String, axis_angle_pairs: Array) -> void:
+func _make_frame(fwd_z: Vector3, up_y: Vector3) -> Basis:
+	var z := fwd_z.normalized()
+	var y_proj := up_y - z * up_y.dot(z)
+	if y_proj.length_squared() < 1e-4:
+		var alt := Vector3.UP if absf(z.y) < 0.9 else Vector3.RIGHT
+		y_proj = alt - z * alt.dot(z)
+	var y := y_proj.normalized()
+	var x := y.cross(z).normalized()
+	return Basis(x, y, z)
+
+
+func _make_frame_yz(up_y: Vector3, fwd_z: Vector3) -> Basis:
+	var y := up_y.normalized()
+	var z_proj := fwd_z - y * fwd_z.dot(y)
+	if z_proj.length_squared() < 1e-4:
+		var alt := Vector3.BACK if absf(y.z) < 0.9 else Vector3.RIGHT
+		z_proj = alt - y * alt.dot(y)
+	var z := z_proj.normalized()
+	var x := y.cross(z).normalized()
+	return Basis(x, y, z)
+
+
+func _world_delta_to_pose(bname: String, delta_skel: Quaternion) -> Quaternion:
+	var g_basis: Basis = _global_rest_basis[bname]
+	var local_b := g_basis.inverse() * Basis(delta_skel) * g_basis
+	return (_rest_rot[bname] as Quaternion) * local_b.get_rotation_quaternion()
+
+
+func _slerp_bone_world(bname: String, delta_skel: Quaternion, blend: float) -> void:
 	if _skeleton == null or not _rest_rot.has(bname):
 		return
 	var idx := _skeleton.find_bone(bname)
 	if idx < 0:
 		return
-	var q: Quaternion = _rest_rot[bname]
-	var g_basis: Basis = _global_rest_basis[bname]
-	for pair in axis_angle_pairs:
-		var local_ax := (g_basis.inverse() * (pair[0] as Vector3)).normalized()
-		q = q * Quaternion(local_ax, float(pair[1]))
-	_skeleton.set_bone_pose_rotation(idx, q)
+	var target_q := _world_delta_to_pose(bname, delta_skel)
+	var cur_q: Quaternion = _bone_pose_cur.get(bname, _rest_rot[bname])
+	var next_q := cur_q.slerp(target_q, blend)
+	_bone_pose_cur[bname] = next_q
+	_skeleton.set_bone_pose_rotation(idx, next_q)
+
+
+func _skel_axis_rot(axis: Vector3, angle: float) -> Quaternion:
+	if absf(angle) < 1e-5:
+		return Quaternion.IDENTITY
+	return Quaternion(axis.normalized(), angle)
+
+
+func _curl_hand_fingers(side: String, main_curl: float, thumb_curl: float, blend: float) -> void:
+	var s := -1.0 if side == "L" else 1.0
+	for fname in ["Index", "Middle", "Ring", "Pinky"]:
+		var extra := 0.08 if fname == "Pinky" else (0.04 if fname == "Ring" else 0.0)
+		_slerp_bone_world("%s_01.%s" % [fname, side], _skel_axis_rot(Vector3.BACK, s * (main_curl + extra)), blend)
+		_slerp_bone_world("%s_02.%s" % [fname, side], _skel_axis_rot(Vector3.BACK, s * (main_curl * 1.15 + extra)), blend)
+	_slerp_bone_world("Thumb_01.%s" % side, _skel_axis_rot(Vector3.RIGHT, thumb_curl) * _skel_axis_rot(Vector3.BACK, s * thumb_curl * 0.45), blend)
+	_slerp_bone_world("Thumb_02.%s" % side, _skel_axis_rot(Vector3.RIGHT, thumb_curl * 1.1), blend)
+
+
+func _solve_arm_world(
+	side: String,
+	parent_world_delta: Quaternion,
+	ua_dir_world: Vector3,
+	la_dir_world: Vector3,
+	hand_dir_world: Vector3,
+	thumb_up_world: Vector3,
+	blend: float
+) -> void:
+	var rest_ua := _rest_ua_dir_L if side == "L" else _rest_ua_dir_R
+	var rest_la := _rest_la_dir_L if side == "L" else _rest_la_dir_R
+	var rest_ha := _rest_hand_dir_L if side == "L" else _rest_hand_dir_R
+
+	var ua_world := Quaternion(rest_ua, ua_dir_world.normalized())
+	var la_world := Quaternion(rest_la, la_dir_world.normalized())
+	var ha_rest_frame := _make_frame(rest_ha, Vector3(0.0, 0.0, 1.0))
+	var ha_goal_frame := _make_frame(hand_dir_world.normalized(), thumb_up_world.normalized())
+	var ha_world := (ha_goal_frame * ha_rest_frame.inverse()).get_rotation_quaternion()
+
+	var ua_rel := parent_world_delta.inverse() * ua_world
+	var la_rel := ua_world.inverse() * la_world
+	var ha_rel := la_world.inverse() * ha_world
+
+	_slerp_bone_world("UpperArm." + side, ua_rel, blend)
+	_slerp_bone_world("LowerArm." + side, la_rel, blend)
+	_slerp_bone_world("Hand." + side, ha_rel, blend)
+
+
+func _solve_leg_world(
+	side: String,
+	hips_delta: Quaternion,
+	ul_dir_world: Vector3,
+	ll_dir_world: Vector3,
+	foot_pitch: float,
+	blend: float
+) -> void:
+	var rest_ul := _rest_ul_dir_L if side == "L" else _rest_ul_dir_R
+	var rest_ll := _rest_ll_dir_L if side == "L" else _rest_ll_dir_R
+	var ul_world := Quaternion(rest_ul, ul_dir_world.normalized())
+	var ll_world := Quaternion(rest_ll, ll_dir_world.normalized())
+	_slerp_bone_world("UpperLeg." + side, hips_delta.inverse() * ul_world, blend)
+	_slerp_bone_world("LowerLeg." + side, ul_world.inverse() * ll_world, blend)
+	_slerp_bone_world("Foot." + side, _skel_axis_rot(Vector3.LEFT, foot_pitch), blend)
+
+
+func _update_draw_arrow_vfx(draw_t: float) -> void:
+	if _nocked_arrow_node == null or _drawn_string_mesh == null or _drawn_string_im == null:
+		return
+	var show := draw_t > 0.04 and _dagger_anim_timer <= 0.0 and _spell_anim_timer <= 0.0
+	_nocked_arrow_node.visible = show
+	_drawn_string_mesh.visible = show
+	if _static_string_mesh != null and _static_string_surf >= 0:
+		_static_string_mesh.set_surface_override_material(_static_string_surf, _hidden_string_mat if show else _static_string_mat)
+	if not show:
+		return
+	var pull_z := lerpf(-0.173, -0.45, draw_t)
+	_nocked_arrow_node.position = Vector3(0.0, 0.0, pull_z)
+	_drawn_string_im.clear_surfaces()
+	_drawn_string_im.surface_begin(Mesh.PRIMITIVE_LINES)
+	for off_x in [-0.0012, 0.0, 0.0012]:
+		_drawn_string_im.surface_add_vertex(Vector3(off_x, 0.566, -0.173))
+		_drawn_string_im.surface_add_vertex(Vector3(off_x, 0.0, pull_z))
+		_drawn_string_im.surface_add_vertex(Vector3(off_x, 0.0, pull_z))
+		_drawn_string_im.surface_add_vertex(Vector3(off_x, -0.566, -0.173))
+	_drawn_string_im.surface_end()
 
 
 func _animate_rig(move_mag: float, airborne: bool, delta: float) -> void:
 	if _skeleton == null:
 		return
+	var d := clampf(delta, 0.001, 0.05)
+	var blend_body := 1.0 - exp(-18.0 * d)
+	var blend_fast := 1.0 - exp(-28.0 * d)
+	var blend_sec := 1.0 - exp(-12.0 * d)
+
 	var is_moving := move_mag > 0.08 and not airborne
 	if is_moving:
-		_run_cycle += delta * 11.5
+		_run_cycle += d * 11.5
 	elif not airborne:
 		_run_cycle = 0.0
 
 	var stride := sin(_run_cycle) if is_moving else 0.0
-	var breathe := sin(_idle_time * 2.5)
-	var recoil := clampf(_recoil_timer / 0.20, 0.0, 1.0)
-	var dag_pose := clampf(_dagger_anim_timer / 0.36, 0.0, 1.0)
+	var stride2 := cos(_run_cycle * 2.0) if is_moving else 0.0
+	var breathe := sin(_idle_time * 2.3)
+	var recoil := clampf(_recoil_timer / 0.24, 0.0, 1.0)
+	var dag_t := 1.0 - clampf(_dagger_anim_timer / 0.36, 0.0, 1.0)
+	var dag_active := _dagger_anim_timer > 0.0
+	var spell_t := clampf(_spell_anim_timer / 0.40, 0.0, 1.0)
+	var spell_active := _spell_anim_timer > 0.0
+	var land_t := sin((_land_timer / 0.22) * PI) if _land_timer > 0.0 else 0.0
+	var draw_t := clampf(charge_hold_time / 0.42, 0.0, 1.0) if (is_charging_bow and not dag_active) else 0.0
+	var combat_ready := combat_enabled and (is_charging_bow or _combat_stance_timer > 0.0 or _recoil_timer > 0.0)
 
+	# 1. Root Hips translation (bob + stance drop + landing squash)
 	var hips_idx := _skeleton.find_bone("Hips")
 	if hips_idx >= 0:
 		var rest_pos := _skeleton.get_bone_rest(hips_idx).origin
-		var bob := (absf(stride) * 0.045 if is_moving else breathe * 0.006)
-		_skeleton.set_bone_pose_position(hips_idx, rest_pos + Vector3(0.0, bob, 0.0))
+		var target_off := Vector3.ZERO
+		if airborne:
+			target_off = Vector3(0.0, 0.04, 0.0)
+		elif is_moving:
+			target_off = Vector3(stride * 0.014, -0.025 + absf(stride) * 0.045, 0.0)
+		else:
+			var stance_drop := -0.032 if combat_ready else 0.0
+			target_off = Vector3(0.012 if not combat_ready else 0.0, stance_drop + breathe * 0.006 - land_t * 0.06, 0.0)
+		_hips_offset_cur = _hips_offset_cur.lerp(target_off, blend_body)
+		_skeleton.set_bone_pose_position(hips_idx, rest_pos + _hips_offset_cur)
 
-	var lean := (0.14 if is_moving else 0.02) - recoil * 0.12
-	_pose_bone("Spine1", [[Vector3.LEFT, lean * 0.5]])
-	_pose_bone("Spine2", [[Vector3.LEFT, lean * 0.5 + breathe * 0.02], [Vector3.UP, recoil * 0.16]])
-	_pose_bone("Head", [[Vector3.LEFT, -lean * 0.45 + breathe * 0.02]])
-
-	if airborne:
-		_pose_bone("UpperLeg.L", [[Vector3.LEFT, 0.48]])
-		_pose_bone("LowerLeg.L", [[Vector3.RIGHT, 0.65]])
-		_pose_bone("UpperLeg.R", [[Vector3.LEFT, -0.20]])
-		_pose_bone("LowerLeg.R", [[Vector3.RIGHT, 0.38]])
+	# 2. Spine, Torso Twist & Head Look
+	var spine_yaw := 0.0
+	var spine_pitch := 0.03 + breathe * 0.015
+	var spine_roll := 0.0
+	if dag_active:
+		# Windup -> cross-body slash follow-through
+		var slash_arc := lerpf(-0.55, 0.72, smoothstep(0.18, 0.68, dag_t))
+		spine_yaw = slash_arc
+		spine_pitch = 0.20 * sin(dag_t * PI)
+	elif combat_ready:
+		# Side-on archery stance (less twist when running so legs & upper body blend cleanly)
+		spine_yaw = -0.34 if is_moving else -0.62
+		spine_pitch = (0.12 if is_moving else 0.07) - recoil * 0.14
 	elif is_moving:
-		_pose_bone("UpperLeg.L", [[Vector3.LEFT, stride * 0.55]])
-		_pose_bone("UpperLeg.R", [[Vector3.LEFT, -stride * 0.55]])
-		_pose_bone("LowerLeg.L", [[Vector3.RIGHT, maxf(0.0, -stride) * 0.72 + 0.10]])
-		_pose_bone("LowerLeg.R", [[Vector3.RIGHT, maxf(0.0, stride) * 0.72 + 0.10]])
+		spine_pitch = 0.14
+		spine_yaw = -stride * 0.10
 	else:
-		_pose_bone("UpperLeg.L", [[Vector3.LEFT, 0.03]])
-		_pose_bone("UpperLeg.R", [[Vector3.LEFT, -0.02]])
-		_pose_bone("LowerLeg.L", [[Vector3.RIGHT, 0.04]])
-		_pose_bone("LowerLeg.R", [[Vector3.RIGHT, 0.04]])
+		spine_roll = 0.035  # Subtle hub contrapposto
 
-	var arm_l_lift := 0.38 + recoil * 0.14 + (0.25 if airborne else 0.0)
-	_pose_bone("UpperArm.L", [[Vector3.BACK, arm_l_lift], [Vector3.UP, -0.45]])
-	_pose_bone("LowerArm.L", [[Vector3.UP, -0.22], [Vector3.BACK, 0.16]])
+	spine_pitch += land_t * 0.18
+	var hips_q := _skel_axis_rot(Vector3.UP, spine_yaw * 0.25) * _skel_axis_rot(Vector3.BACK, -spine_roll)
+	if airborne and _double_jump_spin > 0.05:
+		hips_q = hips_q * _skel_axis_rot(Vector3.LEFT, _double_jump_spin)
+	_slerp_bone_world("Hips", hips_q, blend_body)
 
-	var arm_r_lift := -0.18 - recoil * 0.22 - dag_pose * 0.45
-	var arm_r_swing := (stride * 0.35 if is_moving else 0.0) - recoil * 0.45 + dag_pose * 0.65
-	_pose_bone("UpperArm.R", [[Vector3.BACK, arm_r_lift], [Vector3.UP, arm_r_swing]])
-	_pose_bone("LowerArm.R", [[Vector3.UP, 0.42 + recoil * 0.35]])
+	var spine1_q := _skel_axis_rot(Vector3.UP, spine_yaw * 0.35) * _skel_axis_rot(Vector3.LEFT, spine_pitch * 0.5)
+	var spine2_q := _skel_axis_rot(Vector3.UP, spine_yaw * 0.45) * _skel_axis_rot(Vector3.LEFT, spine_pitch * 0.5) * _skel_axis_rot(Vector3.BACK, spine_roll)
+	_slerp_bone_world("Spine", _skel_axis_rot(Vector3.LEFT, spine_pitch * 0.2), blend_body)
+	_slerp_bone_world("Spine1", spine1_q, blend_body)
+	_slerp_bone_world("Spine2", spine2_q, blend_body)
+	var chest_world_delta := hips_q * spine1_q * spine2_q
 
-	var hair_lift := 0.32 if (is_moving or airborne) else (0.04 + breathe * 0.03)
+	var head_yaw := -spine_yaw * 0.88 if combat_ready else (-spine_yaw * 0.5)
+	var head_pitch := (-0.06 if is_moving else 0.02 + breathe * 0.015)
+	_slerp_bone_world("Neck", _skel_axis_rot(Vector3.UP, head_yaw * 0.4), blend_body)
+	_slerp_bone_world("Head", _skel_axis_rot(Vector3.UP, head_yaw * 0.6) * _skel_axis_rot(Vector3.LEFT, head_pitch), blend_body)
+
+	# 3. Legs (Idle contrapposto, Athletic Combat stance, Run cycle, Airborne tuck)
+	if airborne:
+		_solve_leg_world("L", hips_q, Vector3(0.06, -0.78, 0.62), Vector3(0.04, -0.92, -0.38), 0.35, blend_fast)
+		_solve_leg_world("R", hips_q, Vector3(-0.06, -0.94, -0.32), Vector3(-0.04, -0.82, -0.57), 0.42, blend_fast)
+	elif is_moving:
+		var l_phase := stride
+		var r_phase := -stride
+		var l_ul := Vector3(0.04, -0.92, l_phase * 0.58).normalized()
+		var l_ll := Vector3(0.02, -0.88, minf(l_phase * 0.35, -0.10) - maxf(0.0, -l_phase) * 0.55).normalized()
+		var r_ul := Vector3(-0.04, -0.92, r_phase * 0.58).normalized()
+		var r_ll := Vector3(-0.02, -0.88, minf(r_phase * 0.35, -0.10) - maxf(0.0, -r_phase) * 0.55).normalized()
+		_solve_leg_world("L", hips_q, l_ul, l_ll, l_phase * 0.25, blend_fast)
+		_solve_leg_world("R", hips_q, r_ul, r_ll, r_phase * 0.25, blend_fast)
+	elif combat_ready:
+		# Athletic grounded archer base: Left foot planted forward, Right braced back
+		_solve_leg_world("L", hips_q, Vector3(0.14, -0.92, 0.36), Vector3(0.10, -0.96, 0.14), -0.08, blend_body)
+		_solve_leg_world("R", hips_q, Vector3(-0.16, -0.91, -0.38), Vector3(-0.12, -0.95, -0.26), 0.10, blend_body)
+	else:
+		# Natural Hub Contrapposto Idle
+		var bend := land_t * 0.30
+		_solve_leg_world("L", hips_q, Vector3(0.05, -0.99, 0.08 + bend), Vector3(0.04, -0.99, -0.06 - bend), 0.02, blend_body)
+		_solve_leg_world("R", hips_q, Vector3(-0.06, -0.99, -0.06 + bend), Vector3(-0.05, -0.99, -0.10 - bend), 0.02, blend_body)
+
+	# 4. Left Bow Arm + Hand (Natural relaxed hold vs Spell thrust vs Vertical Archery Aim)
+	var sh_l_q := _skel_axis_rot(Vector3.BACK, 0.14 if (combat_ready or spell_active) else 0.02)
+	var sh_r_q := _skel_axis_rot(Vector3.BACK, -0.16 if (dag_active or draw_t > 0.05) else -0.02)
+	_slerp_bone_world("Shoulder.L", sh_l_q, blend_body)
+	_slerp_bone_world("Shoulder.R", sh_r_q, blend_body)
+
+	var arm_blend := blend_fast if (dag_active or spell_active or is_charging_bow or recoil > 0.01) else blend_body
+	if spell_active:
+		# Left-Glove Focus Gauntlet cast thrust forward-upward
+		var pulse := sin(spell_t * PI)
+		var l_ua := Vector3(0.18, 0.22 * pulse, 0.96).normalized()
+		var l_la := Vector3(-0.05, 0.28 * pulse, 0.96).normalized()
+		var l_ha := Vector3(-0.05, 0.32 * pulse, 0.94).normalized()
+		_solve_arm_world("L", chest_world_delta * sh_l_q, l_ua, l_la, l_ha, Vector3(-0.65, 0.72, 0.24), blend_fast)
+		_curl_hand_fingers("L", 0.35, 0.25, blend_fast)
+	elif dag_active:
+		# Pull bow defensively aside-back while slashing with right dagger
+		_solve_arm_world("L", chest_world_delta * sh_l_q, Vector3(0.55, -0.35, 0.75), Vector3(0.32, 0.05, 0.94), Vector3(0.28, 0.12, 0.95), Vector3(0.0, 1.0, 0.0), blend_fast)
+		_curl_hand_fingers("L", 0.95, 0.55, blend_fast)
+	elif combat_ready:
+		# True Vertical Archery Aim Pose: Left arm extended dead-on toward _aim_dir, Thumb UP!
+		var lift_recoil := recoil * 0.14
+		var l_ua := Vector3(0.08, 0.06 + lift_recoil, 0.99).normalized()
+		var l_la := Vector3(-0.06, 0.05 + lift_recoil, 0.995).normalized()
+		var l_ha := Vector3(-0.02, 0.04 + lift_recoil, 1.0).normalized()
+		_solve_arm_world("L", chest_world_delta * sh_l_q, l_ua, l_la, l_ha, Vector3(0.0, 1.0, 0.0), arm_blend)
+		_curl_hand_fingers("L", 0.98, 0.58, arm_blend)
+	elif is_moving:
+		# Natural athletic carry while jogging
+		var swing_l := -stride * 0.32
+		_solve_arm_world("L", chest_world_delta * sh_l_q, Vector3(0.22, -0.91, 0.35 + swing_l), Vector3(0.10, -0.82, 0.56 + swing_l * 0.7), Vector3(0.06, -0.78, 0.62), Vector3(0.0, 0.55, 0.83), blend_body)
+		_curl_hand_fingers("L", 0.95, 0.55, blend_body)
+	else:
+		# Relaxed Hub Idle: arms lowered gracefully beside hips, bow angled slightly forward/out
+		_solve_arm_world("L", chest_world_delta * sh_l_q, Vector3(0.20, -0.97, 0.12 + breathe * 0.02), Vector3(0.10, -0.92, 0.38), Vector3(0.05, -0.86, 0.50), Vector3(0.0, 0.62, 0.78), blend_body)
+		_curl_hand_fingers("L", 0.95, 0.55, blend_body)
+
+	# 5. Right Draw / Dagger / Swing Arm
+	if dag_active:
+		var sw := smoothstep(0.15, 0.65, dag_t)
+		var r_ua := Vector3(-0.78, 0.16, 0.12).lerp(Vector3(0.28, -0.08, 0.95), sw).normalized()
+		var r_la := Vector3(-0.22, 0.18, 0.88).lerp(Vector3(0.68, 0.10, 0.72), sw).normalized()
+		var r_ha := Vector3(0.0, 0.14, 0.99).lerp(Vector3(0.62, 0.12, 0.77), sw).normalized()
+		_solve_arm_world("R", chest_world_delta * sh_r_q, r_ua, r_la, r_ha, Vector3(0.35, 0.88, 0.22), blend_fast)
+		_curl_hand_fingers("R", 1.10, 0.65, blend_fast)
+	elif combat_ready:
+		# Draw Right elbow wide/back & pull string back toward cheek/jaw smoothly with draw_t!
+		var pull := maxf(draw_t, 0.22 if _recoil_timer <= 0.0 else 0.0)
+		var rec_kick := recoil * 0.35
+		var r_ua := Vector3(-0.56, -0.45, 0.68).lerp(Vector3(-0.92, 0.14 + rec_kick * 0.2, -0.32 - rec_kick * 0.4), pull).normalized()
+		var r_la := Vector3(0.32, 0.18, 0.93).lerp(Vector3(0.84, 0.04 + rec_kick * 0.15, 0.54), pull).normalized()
+		var r_ha := Vector3(0.10, 0.08, 0.99).lerp(Vector3(0.45, 0.04, 0.89), pull).normalized()
+		_solve_arm_world("R", chest_world_delta * sh_r_q, r_ua, r_la, r_ha, Vector3(0.0, 1.0, 0.0), arm_blend)
+		_curl_hand_fingers("R", 0.78 if pull > 0.1 else 0.42, 0.45, arm_blend)
+	elif is_moving:
+		var swing_r := stride * 0.42
+		_solve_arm_world("R", chest_world_delta * sh_r_q, Vector3(-0.20, -0.92, 0.22 + swing_r), Vector3(-0.10, -0.80, 0.58 + swing_r * 0.8), Vector3(-0.08, -0.78, 0.62), Vector3(0.0, 0.5, 0.86), blend_body)
+		_curl_hand_fingers("R", 0.38, 0.25, blend_body)
+	else:
+		# Relaxed Right arm at side
+		_solve_arm_world("R", chest_world_delta * sh_r_q, Vector3(-0.19, -0.97, 0.08 - breathe * 0.02), Vector3(-0.12, -0.94, 0.32), Vector3(-0.10, -0.92, 0.38), Vector3(0.0, 0.4, 0.9), blend_body)
+		_curl_hand_fingers("R", 0.32, 0.20, blend_body)
+
+	# 6. Dynamic Drawn String & Nocked Auracite Arrow
+	_update_draw_arrow_vfx(draw_t)
+
+	# 7. Layered Secondary Motion: Back Hair & Twin Braids + Split Skirt
+	var fall_lift := clampf(-velocity.y * 0.04, -0.10, 0.48) if airborne else 0.0
+	var hair_lift := (0.28 + 0.06 * stride2 if is_moving else 0.04 + breathe * 0.025) + fall_lift + recoil * 0.12
 	for tag in ["C", "L", "R"]:
-		_pose_bone("Hair_Back_%s_01" % tag, [[Vector3.RIGHT, hair_lift]])
-		_pose_bone("Hair_Back_%s_02" % tag, [[Vector3.RIGHT, hair_lift * 0.65]])
+		var sway := sin(_run_cycle * 0.5 + (0.4 if tag == "L" else (-0.4 if tag == "R" else 0.0))) * (0.07 if is_moving else 0.015)
+		_slerp_bone_world("Hair_Back_%s_01" % tag, _skel_axis_rot(Vector3.RIGHT, hair_lift) * _skel_axis_rot(Vector3.BACK, sway), blend_sec)
+		_slerp_bone_world("Hair_Back_%s_02" % tag, _skel_axis_rot(Vector3.RIGHT, hair_lift * 0.65), blend_sec)
+		_slerp_bone_world("Hair_Back_%s_03" % tag, _skel_axis_rot(Vector3.RIGHT, hair_lift * 0.45), blend_sec)
 
-	var skirt_f := 0.26 if (is_moving or airborne) else 0.02
-	_pose_bone("Skirt_Front_01", [[Vector3.LEFT, skirt_f]])
-	_pose_bone("Skirt_Back_01", [[Vector3.RIGHT, skirt_f * 0.85]])
-	_pose_bone("Skirt_L_01", [[Vector3.BACK, skirt_f * 0.45]])
-	_pose_bone("Skirt_R_01", [[Vector3.FORWARD, skirt_f * 0.45]])
+	for side in ["L", "R"]:
+		var b_sway := (0.12 + stride * 0.08) if is_moving else (0.02 + breathe * 0.015)
+		_slerp_bone_world("Hair_Braid_%s_01" % side, _skel_axis_rot(Vector3.RIGHT, b_sway), blend_sec)
+		_slerp_bone_world("Hair_Braid_%s_02" % side, _skel_axis_rot(Vector3.RIGHT, b_sway * 0.6), blend_sec)
+
+	var skirt_f := (0.24 + maxf(0.0, stride) * 0.18 if is_moving else (0.04 if not combat_ready else 0.14)) + (0.28 if airborne else 0.0)
+	_slerp_bone_world("Skirt_Front_01", _skel_axis_rot(Vector3.LEFT, skirt_f), blend_sec)
+	_slerp_bone_world("Skirt_Front_02", _skel_axis_rot(Vector3.LEFT, skirt_f * 0.4), blend_sec)
+	_slerp_bone_world("Skirt_Back_01", _skel_axis_rot(Vector3.RIGHT, skirt_f * 0.85), blend_sec)
+	_slerp_bone_world("Skirt_Back_02", _skel_axis_rot(Vector3.RIGHT, skirt_f * 0.35), blend_sec)
+	_slerp_bone_world("Skirt_L_01", _skel_axis_rot(Vector3.BACK, skirt_f * 0.45), blend_sec)
+	_slerp_bone_world("Skirt_R_01", _skel_axis_rot(Vector3.FORWARD, skirt_f * 0.45), blend_sec)

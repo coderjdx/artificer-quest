@@ -42,26 +42,43 @@ func build_hub(player_ref: ArtificerController) -> void:
 
 
 func _setup_sky_and_moon() -> void:
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.20, 0.35, 0.58)
+	sky_mat.sky_horizon_color = Color(0.58, 0.70, 0.84)
+	sky_mat.ground_bottom_color = Color(0.24, 0.25, 0.28)
+	sky_mat.ground_horizon_color = Color(0.46, 0.49, 0.54)
+	sky_mat.sun_angle_max = 18.0
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.28, 0.42, 0.62)  # Hopeful Third Age daylight sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.75, 0.80, 0.90)
-	env.ambient_light_energy = 0.82
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.42
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
-	env.glow_intensity = 0.42
+	env.glow_hdr_threshold = 1.35
+	env.glow_intensity = 0.35
 
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.95, 0.86)
-	sun.light_energy = 1.65
+	sun.light_color = Color(1.0, 0.94, 0.85)
+	sun.light_energy = 1.15
 	sun.shadow_enabled = true
 	sun.rotation_degrees = Vector3(-46.0, 32.0, 0.0)
 	add_child(sun)
+
+	var rim := DirectionalLight3D.new()
+	rim.light_color = Color(0.68, 0.82, 1.0)
+	rim.light_energy = 0.35
+	rim.shadow_enabled = false
+	rim.rotation_degrees = Vector3(-32.0, -142.0, 0.0)
+	add_child(rim)
 
 	# Faelnor's huge silver-gray moon (~5x Earth's moon) visible in upper sky
 	var moon := MeshInstance3D.new()
@@ -84,9 +101,9 @@ func _build_terrace_platform() -> void:
 	concrete_mat.roughness = 0.86
 
 	var trim_mat := StandardMaterial3D.new()
-	trim_mat.albedo_color = Color(0.82, 0.66, 0.30)
-	trim_mat.metallic = 0.72
-	trim_mat.roughness = 0.36
+	trim_mat.albedo_color = Color(0.58, 0.46, 0.24)
+	trim_mat.metallic = 0.25
+	trim_mat.roughness = 0.78
 
 	var mountain_mat := StandardMaterial3D.new()
 	mountain_mat.albedo_color = Color(0.28, 0.26, 0.25)

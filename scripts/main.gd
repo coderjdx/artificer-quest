@@ -282,6 +282,32 @@ func _run_screenshot_capture() -> void:
 	await get_tree().create_timer(0.25).timeout
 	await RenderingServer.frame_post_draw
 	_save_shot(sdir + "/06_rank_d_fusion_hub.png")
+	_hub_ui.close_hub()
+
+	# 7 & 8. Close-up Character Inspection: Archery Bow Draw & Dagger Slash
+	_combat_hud.visible = false
+	_player.combat_enabled = true
+	_player.input_locked = false
+	_player.global_position = Vector3(0.0, 0.2, 2.5)
+	_player.velocity = Vector3.ZERO
+	_player.scripted_aim = Vector3(0.38, 0.0, 0.92).normalized()
+	_camera_rig.target = null
+	_camera_rig.global_position = Vector3(1.85, 1.55, 5.15)
+	_camera_rig.camera.look_at(_player.global_position + Vector3(0.22, 1.02, 0.28), Vector3.UP)
+
+	_player.bow_cooldown = 9.0
+	_player.touch_bow_charging = true
+	await get_tree().create_timer(0.42).timeout
+	await RenderingServer.frame_post_draw
+	_save_shot(sdir + "/07_elunala_closeup_bow.png")
+
+	_player.touch_bow_charging = false
+	_player.bow_cooldown = 0.0
+	_player.dagger_cooldown = 0.0
+	_player.trigger_dagger_defense()
+	await get_tree().create_timer(0.18).timeout
+	await RenderingServer.frame_post_draw
+	_save_shot(sdir + "/08_elunala_closeup_dagger.png")
 
 	print("ARTIFICER_SCREENSHOTS_OK")
 	get_tree().quit()
