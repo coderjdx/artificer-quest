@@ -248,8 +248,8 @@ func _run_screenshot_capture() -> void:
 	_player.scripted_move = Vector3(0.0, 0.0, -1.0)
 	_player.try_jump(Vector3(0.0, 0.0, -1.0))
 	await get_tree().create_timer(0.26).timeout
-	_player.try_jump(Vector3(0.0, 0.0, -1.0))  # Double jump over collapsed bridge gap
-	await get_tree().create_timer(0.18).timeout
+	_player.try_jump(Vector3(0.0, 0.0, -1.0))  # Double jump front somersault over collapsed bridge gap
+	await get_tree().create_timer(0.14).timeout
 	await RenderingServer.frame_post_draw
 	_save_shot(sdir + "/04_zone2_traversal_doublejump.png")
 	_player.scripted_move = Vector3.ZERO
@@ -308,6 +308,25 @@ func _run_screenshot_capture() -> void:
 	await get_tree().create_timer(0.18).timeout
 	await RenderingServer.frame_post_draw
 	_save_shot(sdir + "/08_elunala_closeup_dagger.png")
+
+	# 9. Close-up Athletic Running Gait Inspection
+	_player.combat_enabled = false
+	_player.scripted_aim = Vector3.ZERO
+	_player.global_position = Vector3(-1.2, 0.05, 1.5)
+	_player.velocity = Vector3.ZERO
+	_player._dash_timer = 0.0
+	_player._double_jump_flip_t = 0.0
+	_player.scripted_move = Vector3(0.75, 0.0, 0.66).normalized()
+	_player._combat_stance_timer = 0.0
+	_player._dagger_anim_timer = 0.0
+	_player._recoil_timer = 0.0
+	await get_tree().create_timer(0.45).timeout
+	_camera_rig.global_position = _player.global_position + Vector3(2.35, 1.25, 1.25)
+	_camera_rig.camera.look_at(_player.global_position + Vector3(0.0, 0.85, 0.0), Vector3.UP)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_save_shot(sdir + "/09_elunala_closeup_run.png")
+	_player.scripted_move = Vector3.ZERO
 
 	print("ARTIFICER_SCREENSHOTS_OK")
 	get_tree().quit()

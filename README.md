@@ -1,6 +1,6 @@
 # Faelnor: Artificer Quest (Godot 4.7 Mobile / Android Prototype)
 
-Isometric 3D action-RPG prototype set on **Faelnor** (continent **Aurelion**, city **Altrieds**, Year **0043 3A**) starring **Elunala Lumina** (`she/her`), built with Godot 4.7's **Mobile** renderer for Android `.apk` export and desktop play with **Multi-Touch**, **Gamepad/Controller**, and **Keyboard/Mouse**.
+Isometric 3D action-RPG prototype set on **Faelnor** (continent **Aurelion**, city **Altrieds**, Year **0043 3A**) starring **Elunala Lumina** (`she/her`), built with Godot 4.7's **Mobile** renderer for Android `.apk` export and desktop play with **Multi-Touch**, **Gamepad/Controller**, and **Keyboard**.
 
 ## Android APK Download
 
@@ -20,16 +20,16 @@ Or open in Godot Editor:
 /Users/michdeleon/Downloads/Godot.app/Contents/MacOS/Godot --editor --path /Users/michdeleon/.gemini/antigravity/scratch/artificer-quest
 ```
 
-## Controls (Touch, Controller & Keyboard/Mouse)
+## Controls (Touch, Controller & Keyboard)
 
-| Action | Touch (Landscape) | Gamepad / Controller | Keyboard & Mouse |
+| Action | Touch (Landscape) | Gamepad / Controller | Keyboard |
 |---|---|---|---|
-| Move | Left-Thumb Floating Joystick | Left Stick | `W A S D` / Arrows |
-| Aim | Drag Bow Button | Right Stick | Mouse Cursor (hold `LMB`) or Auto-Target |
-| Attack (Bow / Melee Dagger) | Tap / Hold **BOW** (auto-switches to **DAGGER** in melee range) | `RT` / `X` (Square) | `LMB` / `J` |
+| Move / Facing Direction | Left-Thumb Floating Joystick | Left Stick | `W A S D` / Arrows |
+| Aim | Drag Bow Button | Right Stick | Character Facing Direction |
+| Attack (Bow / Melee Dagger) | Tap / Hold **BOW** (auto-switches to **DAGGER** in melee range) | `RT` / `X` (Square) | `J` |
 | Jump / Double Jump / Wall Bounce | **JUMP** | `A` (Cross) | `Space` |
 | Boots Traversal | **BOOTS** | `RB` | `Shift` |
-| Left Glove Spells (1–3) | **SKILL 1 / 2 / 3** | `Y`, `LT`, `D-Pad Right` / `L3` | `1`/`Q`, `2`, `3`/`C` |
+| Left Glove Spells (1–3) | **SKILL 1 / 2 / 3** | `Y`, `LT`, `D-Pad Right` / `L3` | `1`/`Q`, `2`/`E`, `3`/`C` |
 | Weapon Ultimate | **ULTIMATE** (top of arc) | `D-Pad Up` / `R3` | `R` |
 | Interact / Hub Tabs | **INTERACT** | `A` (`LB`/`RB` switch Hub tabs) | `F` / `Enter` |
 | Pause | — | `Start` | `Esc` |

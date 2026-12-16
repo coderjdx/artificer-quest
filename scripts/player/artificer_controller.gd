@@ -55,7 +55,6 @@ var touch_move_vec := Vector2.ZERO
 var touch_aim_vec := Vector2.ZERO
 var touch_aim_active := false
 var touch_bow_charging := false
-var touch_ui_capturing_mouse := false
 var scripted_move := Vector3.ZERO
 var scripted_aim := Vector3.ZERO
 var _attack_held_prev := false
@@ -63,6 +62,7 @@ var _attack_consumed_by_dagger := false
 
 # Rig & Animation
 var _model_pivot: Node3D = null
+var _flip_pivot: Node3D = null
 var _skeleton: Skeleton3D = null
 var _rest_rot: Dictionary = {}
 var _global_rest_basis: Dictionary = {}
@@ -89,7 +89,7 @@ var _spell_anim_timer := 0.0
 var _combat_stance_timer := 0.0
 var _land_timer := 0.0
 var _was_on_floor := true
-var _double_jump_spin := 0.0
+var _double_jump_flip_t := 0.0
 var _nearby_interactable: Node3D = null
 
 var _bow_mount: Node3D = null
@@ -133,11 +133,17 @@ func _load_character_model() -> void:
 	_model_pivot.name = "ModelPivot"
 	add_child(_model_pivot)
 
+	_flip_pivot = Node3D.new()
+	_flip_pivot.name = "FlipPivot"
+	_flip_pivot.position = Vector3(0.0, 0.85, 0.0)
+	_model_pivot.add_child(_flip_pivot)
+
 	var ps := load(kit.model_scene_path) as PackedScene
 	var inst := ps.instantiate()
 	inst.name = "ElunalaModel"
+	inst.position = Vector3(0.0, -0.85, 0.0)
 	inst.rotation.y = PI  # Face -Z forward
-	_model_pivot.add_child(inst)
+	_flip_pivot.add_child(inst)
 
 	var ap := _find_ap(inst)
 	if ap:
@@ -418,7 +424,7 @@ func _physics_process(delta: float) -> void:
 	if on_floor_now:
 		if not _was_on_floor:
 			_land_timer = 0.22
-			_double_jump_spin = 0.0
+			_double_jump_flip_t = 0.0
 		if _stone_dropping:
 			_stone_dropping = false
 			_detonate_stone_drop()
@@ -438,7 +444,7 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
-	# 4. Aiming (Touch aim drag > Gamepad Right Stick > Mouse click > Nearest foe > Move dir)
+	# 4. Aiming (Touch aim drag > Gamepad Right Stick > Character Facing / Movement Direction)
 	var pad_aim := Vector2(
 		Input.get_axis("aim_left", "aim_right"),
 		Input.get_axis("aim_up", "aim_down")
@@ -449,29 +455,15 @@ func _physics_process(delta: float) -> void:
 		_aim_dir = (iso_right * touch_aim_vec.x - iso_fwd * touch_aim_vec.y).normalized()
 	elif pad_aim.length() > 0.24:
 		_aim_dir = (iso_right * pad_aim.x - iso_fwd * pad_aim.y).normalized()
-	elif combat_enabled and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and camera_rig != null:
-		var mpos := camera_rig.get_ground_mouse_pos(global_position.y + 0.9)
-		var d := Vector3(mpos.x - global_position.x, 0.0, mpos.z - global_position.z)
-		if d.length_squared() > 0.05:
-			_aim_dir = d.normalized()
-	elif combat_enabled:
-		var nearest := _find_nearest_enemy(16.0)
-		if nearest != null:
-			var d := nearest.global_position - global_position
-			d.y = 0.0
-			if d.length_squared() > 0.04:
-				_aim_dir = d.normalized()
-		elif move_world.length_squared() > 0.04:
-			_aim_dir = move_world.normalized()
 	elif move_world.length_squared() > 0.04:
 		_aim_dir = move_world.normalized()
 
 	var desired_yaw := atan2(-_aim_dir.x, -_aim_dir.z)
 	_model_pivot.rotation.y = lerp_angle(_model_pivot.rotation.y, desired_yaw, minf(1.0, delta * 15.0))
 
-	# 5. Combat Actions (Keyboard / Gamepad / Mouse / Touch)
+	# 5. Combat Actions (Keyboard / Gamepad / Touch — fires along character facing direction)
 	if combat_enabled:
-		var attack_held := Input.is_action_pressed("bow_fire") or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not touch_ui_capturing_mouse) or touch_bow_charging
+		var attack_held := Input.is_action_pressed("bow_fire") or touch_bow_charging
 		var attack_just_pressed := attack_held and not _attack_held_prev
 		_attack_held_prev = attack_held
 
@@ -528,7 +520,8 @@ func _tick_timers_and_resources(delta: float) -> void:
 	if _spell_anim_timer > 0.0: _spell_anim_timer = maxf(0.0, _spell_anim_timer - delta)
 	if _combat_stance_timer > 0.0: _combat_stance_timer = maxf(0.0, _combat_stance_timer - delta)
 	if _land_timer > 0.0: _land_timer = maxf(0.0, _land_timer - delta)
-	if _double_jump_spin > 0.0: _double_jump_spin = maxf(0.0, _double_jump_spin - delta * 14.0)
+	if _double_jump_flip_t > 0.0 and _double_jump_flip_t < 1.0:
+		_double_jump_flip_t = minf(1.0, _double_jump_flip_t + delta / 0.42)
 	if _dagger_anim_timer > 0.0:
 		_dagger_anim_timer = maxf(0.0, _dagger_anim_timer - delta)
 	var dagger_drawn := _dagger_anim_timer > 0.0
@@ -592,7 +585,7 @@ func try_jump(move_dir_override: Vector3 = Vector3.ZERO) -> void:
 	elif _jumps_left > 0:
 		_jumps_left -= 1
 		velocity.y = kit.double_jump_velocity
-		_double_jump_spin = TAU
+		_double_jump_flip_t = 0.001
 		sfx_requested.emit("double_jump")
 
 
@@ -621,7 +614,7 @@ func fire_bow(full_draw: bool = false) -> void:
 		return
 	bow_cooldown = 0.42 if full_draw else 0.28
 	_recoil_timer = 0.24
-	_combat_stance_timer = 2.6
+	_combat_stance_timer = 0.90
 	sfx_requested.emit("bow")
 
 	var elem_cid: String = GameState.sockets["bow_element"]
@@ -708,15 +701,8 @@ func has_enemy_in_melee_range() -> bool:
 
 ## Unified contextual melee entrypoint called when Attack is pressed near an enemy.
 func trigger_melee_dagger_attack() -> bool:
-	if not combat_enabled:
+	if not combat_enabled or not has_enemy_in_melee_range():
 		return false
-	var melee_target := find_melee_enemy()
-	if melee_target == null:
-		return false
-	var to_target := melee_target.global_position - global_position
-	to_target.y = 0.0
-	if to_target.length_squared() > 0.01:
-		_aim_dir = to_target.normalized()
 	if dagger_cooldown <= 0.0:
 		trigger_dagger_defense()
 	elif bow_cooldown <= 0.0:
@@ -1176,6 +1162,18 @@ func _update_draw_arrow_vfx(draw_t: float) -> void:
 	_drawn_string_im.surface_end()
 
 
+func _compute_run_leg_dirs(phase: float, side_x: float) -> Dictionary:
+	var thigh_pitch := sin(phase) * 0.86 + 0.10
+	var ph_kick := maxf(0.0, cos(phase - 0.55))
+	var ph_load := maxf(0.0, cos(phase + 1.15))
+	var knee_bend := 0.16 + 1.24 * pow(ph_kick, 1.4) + 0.34 * ph_load
+	var shin_pitch := thigh_pitch - knee_bend
+	var ul := Vector3(side_x, -cos(thigh_pitch), sin(thigh_pitch)).normalized()
+	var ll := Vector3(side_x * 0.45, -cos(shin_pitch), sin(shin_pitch)).normalized()
+	var foot := -sin(phase) * 0.48 + ph_kick * 0.35
+	return {"ul": ul, "ll": ll, "foot": foot}
+
+
 func _animate_rig(move_mag: float, airborne: bool, delta: float) -> void:
 	if _skeleton == null:
 		return
@@ -1186,7 +1184,7 @@ func _animate_rig(move_mag: float, airborne: bool, delta: float) -> void:
 
 	var is_moving := move_mag > 0.08 and not airborne
 	if is_moving:
-		_run_cycle += d * 11.5
+		_run_cycle += d * 12.2
 	elif not airborne:
 		_run_cycle = 0.0
 
@@ -1200,92 +1198,108 @@ func _animate_rig(move_mag: float, airborne: bool, delta: float) -> void:
 	var spell_active := _spell_anim_timer > 0.0
 	var land_t := sin((_land_timer / 0.22) * PI) if _land_timer > 0.0 else 0.0
 	var draw_t := clampf(charge_hold_time / 0.42, 0.0, 1.0) if (is_charging_bow and not dag_active) else 0.0
-	var combat_ready := combat_enabled and (is_charging_bow or _combat_stance_timer > 0.0 or _recoil_timer > 0.0)
+	var flipping := airborne and _double_jump_flip_t > 0.0 and _double_jump_flip_t < 1.0
+	var combat_ready := combat_enabled and not flipping and (is_charging_bow or _recoil_timer > 0.0 or (_combat_stance_timer > 0.0 and not is_moving))
 
-	# 1. Root Hips translation (bob + stance drop + landing squash)
+	# Whole-body front somersault around center of mass on Double Jump
+	if _flip_pivot != null:
+		if flipping:
+			var eased := 1.0 - pow(1.0 - _double_jump_flip_t, 2.0)
+			_flip_pivot.rotation.x = -eased * TAU
+		else:
+			_flip_pivot.rotation.x = lerp_angle(_flip_pivot.rotation.x, 0.0, blend_fast)
+
+	# 1. Root Hips translation (flight/contact run bounce + stance drop + landing squash)
 	var hips_idx := _skeleton.find_bone("Hips")
 	if hips_idx >= 0:
 		var rest_pos := _skeleton.get_bone_rest(hips_idx).origin
 		var target_off := Vector3.ZERO
-		if airborne:
+		if flipping:
+			target_off = Vector3(0.0, 0.02, 0.0)
+		elif airborne:
 			target_off = Vector3(0.0, 0.04, 0.0)
 		elif is_moving:
-			target_off = Vector3(stride * 0.014, -0.025 + absf(stride) * 0.045, 0.0)
+			target_off = Vector3(stride * 0.022, -0.055 + absf(cos(_run_cycle)) * 0.085, 0.0)
 		else:
 			var stance_drop := -0.032 if combat_ready else 0.0
 			target_off = Vector3(0.012 if not combat_ready else 0.0, stance_drop + breathe * 0.006 - land_t * 0.06, 0.0)
 		_hips_offset_cur = _hips_offset_cur.lerp(target_off, blend_body)
 		_skeleton.set_bone_pose_position(hips_idx, rest_pos + _hips_offset_cur)
 
-	# 2. Spine, Torso Twist & Head Look
+	# 2. Spine, Hip Yaw/Roll, Torso Counter-Twist & Head Stabilization
+	var hip_yaw := 0.0
+	var hip_roll := 0.0
 	var spine_yaw := 0.0
 	var spine_pitch := 0.03 + breathe * 0.015
 	var spine_roll := 0.0
-	if dag_active:
-		# Windup -> cross-body slash follow-through
+	if flipping:
+		spine_pitch = 0.48
+	elif dag_active:
 		var slash_arc := lerpf(-0.55, 0.72, smoothstep(0.18, 0.68, dag_t))
-		spine_yaw = slash_arc
+		hip_yaw = slash_arc * 0.25
+		spine_yaw = slash_arc * 0.75
 		spine_pitch = 0.20 * sin(dag_t * PI)
 	elif combat_ready:
-		# Side-on archery stance (less twist when running so legs & upper body blend cleanly)
-		spine_yaw = -0.34 if is_moving else -0.62
-		spine_pitch = (0.12 if is_moving else 0.07) - recoil * 0.14
+		hip_yaw = -0.18
+		spine_yaw = -0.44
+		spine_pitch = 0.07 - recoil * 0.14
 	elif is_moving:
-		spine_pitch = 0.14
-		spine_yaw = -stride * 0.10
+		hip_yaw = stride * 0.22
+		hip_roll = -stride * 0.08
+		spine_yaw = -stride * 0.34
+		spine_pitch = 0.22 + 0.05 * stride2
 	else:
-		spine_roll = 0.035  # Subtle hub contrapposto
+		hip_roll = 0.035
+		spine_roll = -0.035
 
 	spine_pitch += land_t * 0.18
-	var hips_q := _skel_axis_rot(Vector3.UP, spine_yaw * 0.25) * _skel_axis_rot(Vector3.BACK, -spine_roll)
-	if airborne and _double_jump_spin > 0.05:
-		hips_q = hips_q * _skel_axis_rot(Vector3.LEFT, _double_jump_spin)
+	var hips_q := _skel_axis_rot(Vector3.UP, hip_yaw) * _skel_axis_rot(Vector3.BACK, hip_roll)
 	_slerp_bone_world("Hips", hips_q, blend_body)
 
-	var spine1_q := _skel_axis_rot(Vector3.UP, spine_yaw * 0.35) * _skel_axis_rot(Vector3.LEFT, spine_pitch * 0.5)
-	var spine2_q := _skel_axis_rot(Vector3.UP, spine_yaw * 0.45) * _skel_axis_rot(Vector3.LEFT, spine_pitch * 0.5) * _skel_axis_rot(Vector3.BACK, spine_roll)
-	_slerp_bone_world("Spine", _skel_axis_rot(Vector3.LEFT, spine_pitch * 0.2), blend_body)
+	var spine1_q := _skel_axis_rot(Vector3.UP, spine_yaw * 0.45) * _skel_axis_rot(Vector3.LEFT, spine_pitch * 0.45)
+	var spine2_q := _skel_axis_rot(Vector3.UP, spine_yaw * 0.55) * _skel_axis_rot(Vector3.LEFT, spine_pitch * 0.45) * _skel_axis_rot(Vector3.BACK, spine_roll)
+	_slerp_bone_world("Spine", _skel_axis_rot(Vector3.LEFT, spine_pitch * 0.15), blend_body)
 	_slerp_bone_world("Spine1", spine1_q, blend_body)
 	_slerp_bone_world("Spine2", spine2_q, blend_body)
 	var chest_world_delta := hips_q * spine1_q * spine2_q
 
-	var head_yaw := -spine_yaw * 0.88 if combat_ready else (-spine_yaw * 0.5)
-	var head_pitch := (-0.06 if is_moving else 0.02 + breathe * 0.015)
+	var net_chest_yaw := hip_yaw + spine_yaw
+	var head_yaw := -net_chest_yaw * (0.90 if combat_ready else 0.75)
+	var head_pitch := -spine_pitch * 0.65 if is_moving else (0.02 + breathe * 0.015)
 	_slerp_bone_world("Neck", _skel_axis_rot(Vector3.UP, head_yaw * 0.4), blend_body)
 	_slerp_bone_world("Head", _skel_axis_rot(Vector3.UP, head_yaw * 0.6) * _skel_axis_rot(Vector3.LEFT, head_pitch), blend_body)
 
-	# 3. Legs (Idle contrapposto, Athletic Combat stance, Run cycle, Airborne tuck)
-	if airborne:
+	# 3. Legs (Idle contrapposto, Combat stance, Fluid Run cycle, Tuck Somersault)
+	if flipping:
+		_solve_leg_world("L", hips_q, Vector3(0.08, -0.32, 0.94), Vector3(0.06, -0.78, -0.62), 0.50, blend_fast)
+		_solve_leg_world("R", hips_q, Vector3(-0.08, -0.32, 0.94), Vector3(-0.06, -0.78, -0.62), 0.50, blend_fast)
+	elif airborne:
 		_solve_leg_world("L", hips_q, Vector3(0.06, -0.78, 0.62), Vector3(0.04, -0.92, -0.38), 0.35, blend_fast)
 		_solve_leg_world("R", hips_q, Vector3(-0.06, -0.94, -0.32), Vector3(-0.04, -0.82, -0.57), 0.42, blend_fast)
 	elif is_moving:
-		var l_phase := stride
-		var r_phase := -stride
-		var l_ul := Vector3(0.04, -0.92, l_phase * 0.58).normalized()
-		var l_ll := Vector3(0.02, -0.88, minf(l_phase * 0.35, -0.10) - maxf(0.0, -l_phase) * 0.55).normalized()
-		var r_ul := Vector3(-0.04, -0.92, r_phase * 0.58).normalized()
-		var r_ll := Vector3(-0.02, -0.88, minf(r_phase * 0.35, -0.10) - maxf(0.0, -r_phase) * 0.55).normalized()
-		_solve_leg_world("L", hips_q, l_ul, l_ll, l_phase * 0.25, blend_fast)
-		_solve_leg_world("R", hips_q, r_ul, r_ll, r_phase * 0.25, blend_fast)
+		var leg_l := _compute_run_leg_dirs(_run_cycle, 0.05)
+		var leg_r := _compute_run_leg_dirs(_run_cycle + PI, -0.05)
+		_solve_leg_world("L", hips_q, leg_l["ul"], leg_l["ll"], leg_l["foot"], blend_fast)
+		_solve_leg_world("R", hips_q, leg_r["ul"], leg_r["ll"], leg_r["foot"], blend_fast)
 	elif combat_ready:
-		# Athletic grounded archer base: Left foot planted forward, Right braced back
 		_solve_leg_world("L", hips_q, Vector3(0.14, -0.92, 0.36), Vector3(0.10, -0.96, 0.14), -0.08, blend_body)
 		_solve_leg_world("R", hips_q, Vector3(-0.16, -0.91, -0.38), Vector3(-0.12, -0.95, -0.26), 0.10, blend_body)
 	else:
-		# Natural Hub Contrapposto Idle
 		var bend := land_t * 0.30
 		_solve_leg_world("L", hips_q, Vector3(0.05, -0.99, 0.08 + bend), Vector3(0.04, -0.99, -0.06 - bend), 0.02, blend_body)
 		_solve_leg_world("R", hips_q, Vector3(-0.06, -0.99, -0.06 + bend), Vector3(-0.05, -0.99, -0.10 - bend), 0.02, blend_body)
 
-	# 4. Left Bow Arm + Hand (Natural relaxed hold vs Spell thrust vs Vertical Archery Aim)
-	var sh_l_q := _skel_axis_rot(Vector3.BACK, 0.14 if (combat_ready or spell_active) else 0.02)
-	var sh_r_q := _skel_axis_rot(Vector3.BACK, -0.16 if (dag_active or draw_t > 0.05) else -0.02)
+	# 4. Left Bow Arm + Hand
+	var sh_l_q := _skel_axis_rot(Vector3.BACK, 0.14 if (combat_ready or spell_active) else (0.04 + stride * 0.06 if is_moving else 0.02))
+	var sh_r_q := _skel_axis_rot(Vector3.BACK, -0.16 if (dag_active or draw_t > 0.05) else (-0.04 + stride * 0.06 if is_moving else -0.02))
 	_slerp_bone_world("Shoulder.L", sh_l_q, blend_body)
 	_slerp_bone_world("Shoulder.R", sh_r_q, blend_body)
 
-	var arm_blend := blend_fast if (dag_active or spell_active or is_charging_bow or recoil > 0.01) else blend_body
-	if spell_active:
-		# Left-Glove Focus Gauntlet cast thrust forward-upward
+	var arm_blend := blend_fast if (flipping or dag_active or spell_active or is_charging_bow or recoil > 0.01) else blend_body
+	if flipping:
+		_solve_arm_world("L", chest_world_delta * sh_l_q, Vector3(0.24, -0.58, 0.78), Vector3(0.08, 0.10, 0.99), Vector3(0.0, 0.25, 0.97), Vector3(0.0, 0.85, 0.52), blend_fast)
+		_curl_hand_fingers("L", 0.98, 0.58, blend_fast)
+	elif spell_active:
 		var pulse := sin(spell_t * PI)
 		var l_ua := Vector3(0.18, 0.22 * pulse, 0.96).normalized()
 		var l_la := Vector3(-0.05, 0.28 * pulse, 0.96).normalized()
@@ -1293,11 +1307,9 @@ func _animate_rig(move_mag: float, airborne: bool, delta: float) -> void:
 		_solve_arm_world("L", chest_world_delta * sh_l_q, l_ua, l_la, l_ha, Vector3(-0.65, 0.72, 0.24), blend_fast)
 		_curl_hand_fingers("L", 0.35, 0.25, blend_fast)
 	elif dag_active:
-		# Pull bow defensively aside-back while slashing with right dagger
 		_solve_arm_world("L", chest_world_delta * sh_l_q, Vector3(0.55, -0.35, 0.75), Vector3(0.32, 0.05, 0.94), Vector3(0.28, 0.12, 0.95), Vector3(0.0, 1.0, 0.0), blend_fast)
 		_curl_hand_fingers("L", 0.95, 0.55, blend_fast)
 	elif combat_ready:
-		# True Vertical Archery Aim Pose: Left arm extended dead-on toward _aim_dir, Thumb UP!
 		var lift_recoil := recoil * 0.14
 		var l_ua := Vector3(0.08, 0.06 + lift_recoil, 0.99).normalized()
 		var l_la := Vector3(-0.06, 0.05 + lift_recoil, 0.995).normalized()
@@ -1305,17 +1317,21 @@ func _animate_rig(move_mag: float, airborne: bool, delta: float) -> void:
 		_solve_arm_world("L", chest_world_delta * sh_l_q, l_ua, l_la, l_ha, Vector3(0.0, 1.0, 0.0), arm_blend)
 		_curl_hand_fingers("L", 0.98, 0.58, arm_blend)
 	elif is_moving:
-		# Natural athletic carry while jogging
-		var swing_l := -stride * 0.32
-		_solve_arm_world("L", chest_world_delta * sh_l_q, Vector3(0.22, -0.91, 0.35 + swing_l), Vector3(0.10, -0.82, 0.56 + swing_l * 0.7), Vector3(0.06, -0.78, 0.62), Vector3(0.0, 0.55, 0.83), blend_body)
+		var swing_l := -stride
+		var l_ua := Vector3(0.20, -0.82 + 0.14 * swing_l, 0.16 + 0.44 * swing_l).normalized()
+		var l_la := Vector3(0.06, -0.45 + 0.30 * maxf(0.0, swing_l), 0.85).normalized()
+		var l_ha := Vector3(0.04, -0.38 + 0.28 * maxf(0.0, swing_l), 0.90).normalized()
+		_solve_arm_world("L", chest_world_delta * sh_l_q, l_ua, l_la, l_ha, Vector3(0.0, 0.72, 0.68), blend_fast)
 		_curl_hand_fingers("L", 0.95, 0.55, blend_body)
 	else:
-		# Relaxed Hub Idle: arms lowered gracefully beside hips, bow angled slightly forward/out
 		_solve_arm_world("L", chest_world_delta * sh_l_q, Vector3(0.20, -0.97, 0.12 + breathe * 0.02), Vector3(0.10, -0.92, 0.38), Vector3(0.05, -0.86, 0.50), Vector3(0.0, 0.62, 0.78), blend_body)
 		_curl_hand_fingers("L", 0.95, 0.55, blend_body)
 
-	# 5. Right Draw / Dagger / Swing Arm
-	if dag_active:
+	# 5. Right Draw / Dagger / Run Swing Arm
+	if flipping:
+		_solve_arm_world("R", chest_world_delta * sh_r_q, Vector3(-0.24, -0.58, 0.78), Vector3(-0.08, 0.12, 0.99), Vector3(-0.04, 0.25, 0.97), Vector3(0.0, 0.85, 0.52), blend_fast)
+		_curl_hand_fingers("R", 0.75, 0.45, blend_fast)
+	elif dag_active:
 		var sw := smoothstep(0.15, 0.65, dag_t)
 		var r_ua := Vector3(-0.78, 0.16, 0.12).lerp(Vector3(0.28, -0.08, 0.95), sw).normalized()
 		var r_la := Vector3(-0.22, 0.18, 0.88).lerp(Vector3(0.68, 0.10, 0.72), sw).normalized()
@@ -1323,7 +1339,6 @@ func _animate_rig(move_mag: float, airborne: bool, delta: float) -> void:
 		_solve_arm_world("R", chest_world_delta * sh_r_q, r_ua, r_la, r_ha, Vector3(0.35, 0.88, 0.22), blend_fast)
 		_curl_hand_fingers("R", 1.10, 0.65, blend_fast)
 	elif combat_ready:
-		# Draw Right elbow wide/back & pull string back toward cheek/jaw smoothly with draw_t!
 		var pull := maxf(draw_t, 0.22 if _recoil_timer <= 0.0 else 0.0)
 		var rec_kick := recoil * 0.35
 		var r_ua := Vector3(-0.56, -0.45, 0.68).lerp(Vector3(-0.92, 0.14 + rec_kick * 0.2, -0.32 - rec_kick * 0.4), pull).normalized()
@@ -1332,11 +1347,13 @@ func _animate_rig(move_mag: float, airborne: bool, delta: float) -> void:
 		_solve_arm_world("R", chest_world_delta * sh_r_q, r_ua, r_la, r_ha, Vector3(0.0, 1.0, 0.0), arm_blend)
 		_curl_hand_fingers("R", 0.78 if pull > 0.1 else 0.42, 0.45, arm_blend)
 	elif is_moving:
-		var swing_r := stride * 0.42
-		_solve_arm_world("R", chest_world_delta * sh_r_q, Vector3(-0.20, -0.92, 0.22 + swing_r), Vector3(-0.10, -0.80, 0.58 + swing_r * 0.8), Vector3(-0.08, -0.78, 0.62), Vector3(0.0, 0.5, 0.86), blend_body)
-		_curl_hand_fingers("R", 0.38, 0.25, blend_body)
+		var swing_r := stride
+		var r_ua := Vector3(-0.18, -0.82 + 0.18 * swing_r, 0.08 + 0.62 * swing_r).normalized()
+		var r_la := Vector3(0.08, -0.35 + 0.45 * maxf(0.0, swing_r) - 0.15 * maxf(0.0, -swing_r), 0.88 + 0.10 * swing_r).normalized()
+		var r_ha := r_la
+		_solve_arm_world("R", chest_world_delta * sh_r_q, r_ua, r_la, r_ha, Vector3(0.0, 0.75, 0.66), blend_fast)
+		_curl_hand_fingers("R", 0.52, 0.32, blend_body)
 	else:
-		# Relaxed Right arm at side
 		_solve_arm_world("R", chest_world_delta * sh_r_q, Vector3(-0.19, -0.97, 0.08 - breathe * 0.02), Vector3(-0.12, -0.94, 0.32), Vector3(-0.10, -0.92, 0.38), Vector3(0.0, 0.4, 0.9), blend_body)
 		_curl_hand_fingers("R", 0.32, 0.20, blend_body)
 
@@ -1345,22 +1362,22 @@ func _animate_rig(move_mag: float, airborne: bool, delta: float) -> void:
 
 	# 7. Layered Secondary Motion: Back Hair & Twin Braids + Split Skirt
 	var fall_lift := clampf(-velocity.y * 0.04, -0.10, 0.48) if airborne else 0.0
-	var hair_lift := (0.28 + 0.06 * stride2 if is_moving else 0.04 + breathe * 0.025) + fall_lift + recoil * 0.12
+	var hair_lift := (0.38 + 0.12 * stride2 if is_moving else 0.04 + breathe * 0.025) + fall_lift + recoil * 0.12
 	for tag in ["C", "L", "R"]:
-		var sway := sin(_run_cycle * 0.5 + (0.4 if tag == "L" else (-0.4 if tag == "R" else 0.0))) * (0.07 if is_moving else 0.015)
+		var sway := sin(_run_cycle * 0.5 + (0.4 if tag == "L" else (-0.4 if tag == "R" else 0.0))) * (0.12 if is_moving else 0.015)
 		_slerp_bone_world("Hair_Back_%s_01" % tag, _skel_axis_rot(Vector3.RIGHT, hair_lift) * _skel_axis_rot(Vector3.BACK, sway), blend_sec)
-		_slerp_bone_world("Hair_Back_%s_02" % tag, _skel_axis_rot(Vector3.RIGHT, hair_lift * 0.65), blend_sec)
-		_slerp_bone_world("Hair_Back_%s_03" % tag, _skel_axis_rot(Vector3.RIGHT, hair_lift * 0.45), blend_sec)
+		_slerp_bone_world("Hair_Back_%s_02" % tag, _skel_axis_rot(Vector3.RIGHT, hair_lift * 0.68), blend_sec)
+		_slerp_bone_world("Hair_Back_%s_03" % tag, _skel_axis_rot(Vector3.RIGHT, hair_lift * 0.48), blend_sec)
 
 	for side in ["L", "R"]:
-		var b_sway := (0.12 + stride * 0.08) if is_moving else (0.02 + breathe * 0.015)
+		var b_sway := (0.18 + stride * 0.12) if is_moving else (0.02 + breathe * 0.015)
 		_slerp_bone_world("Hair_Braid_%s_01" % side, _skel_axis_rot(Vector3.RIGHT, b_sway), blend_sec)
-		_slerp_bone_world("Hair_Braid_%s_02" % side, _skel_axis_rot(Vector3.RIGHT, b_sway * 0.6), blend_sec)
+		_slerp_bone_world("Hair_Braid_%s_02" % side, _skel_axis_rot(Vector3.RIGHT, b_sway * 0.65), blend_sec)
 
-	var skirt_f := (0.24 + maxf(0.0, stride) * 0.18 if is_moving else (0.04 if not combat_ready else 0.14)) + (0.28 if airborne else 0.0)
+	var skirt_f := (0.34 + maxf(0.0, stride) * 0.24 if is_moving else (0.04 if not combat_ready else 0.14)) + (0.28 if airborne else 0.0)
 	_slerp_bone_world("Skirt_Front_01", _skel_axis_rot(Vector3.LEFT, skirt_f), blend_sec)
-	_slerp_bone_world("Skirt_Front_02", _skel_axis_rot(Vector3.LEFT, skirt_f * 0.4), blend_sec)
-	_slerp_bone_world("Skirt_Back_01", _skel_axis_rot(Vector3.RIGHT, skirt_f * 0.85), blend_sec)
-	_slerp_bone_world("Skirt_Back_02", _skel_axis_rot(Vector3.RIGHT, skirt_f * 0.35), blend_sec)
-	_slerp_bone_world("Skirt_L_01", _skel_axis_rot(Vector3.BACK, skirt_f * 0.45), blend_sec)
-	_slerp_bone_world("Skirt_R_01", _skel_axis_rot(Vector3.FORWARD, skirt_f * 0.45), blend_sec)
+	_slerp_bone_world("Skirt_Front_02", _skel_axis_rot(Vector3.LEFT, skirt_f * 0.45), blend_sec)
+	_slerp_bone_world("Skirt_Back_01", _skel_axis_rot(Vector3.RIGHT, skirt_f * 0.90), blend_sec)
+	_slerp_bone_world("Skirt_Back_02", _skel_axis_rot(Vector3.RIGHT, skirt_f * 0.40), blend_sec)
+	_slerp_bone_world("Skirt_L_01", _skel_axis_rot(Vector3.BACK, skirt_f * 0.55), blend_sec)
+	_slerp_bone_world("Skirt_R_01", _skel_axis_rot(Vector3.FORWARD, skirt_f * 0.55), blend_sec)

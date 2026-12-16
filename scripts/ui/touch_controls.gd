@@ -139,7 +139,7 @@ func _update_attack_button_visuals() -> void:
 		if input_mode == "GAMEPAD":
 			_btn_rects["bow"]["sub"] = "COUNTER [RT/X]" if _melee_danger else "MELEE [RT/X]"
 		elif input_mode == "KEYBOARD":
-			_btn_rects["bow"]["sub"] = "COUNTER [LMB]" if _melee_danger else "MELEE [LMB/J]"
+			_btn_rects["bow"]["sub"] = "COUNTER [J]" if _melee_danger else "MELEE [J]"
 		else:
 			_btn_rects["bow"]["sub"] = "COUNTER!" if _melee_danger else "MELEE TAP"
 	else:
@@ -149,7 +149,7 @@ func _update_attack_button_visuals() -> void:
 		if input_mode == "GAMEPAD":
 			_btn_rects["bow"]["sub"] = "[RT / X]"
 		elif input_mode == "KEYBOARD":
-			_btn_rects["bow"]["sub"] = "[LMB / J]"
+			_btn_rects["bow"]["sub"] = "[J]"
 		else:
 			_btn_rects["bow"]["sub"] = "DRAG / HOLD"
 
@@ -216,19 +216,6 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		var evd := event as InputEventScreenDrag
 		_handle_pointer_drag(evd.index, evd.position)
-	elif event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		var emb := event as InputEventMouseButton
-		# Allow clicking/dragging touch controls with mouse when testing on desktop
-		if emb.pressed:
-			if _hit_test_any_button(emb.position) != "" or emb.position.distance_to(_joy_default_center) <= _joy_radius * 1.45:
-				_handle_pointer_down(99, emb.position)
-				get_viewport().set_input_as_handled()
-		elif _joy_finger == 99 or _bow_finger == 99 or _btn_fingers.has(99):
-			_handle_pointer_up(99)
-			get_viewport().set_input_as_handled()
-		player.touch_ui_capturing_mouse = (_joy_finger == 99 or _bow_finger == 99 or _btn_fingers.has(99))
-	elif event is InputEventMouseMotion and (_joy_finger == 99 or _bow_finger == 99):
-		_handle_pointer_drag(99, (event as InputEventMouseMotion).position)
 
 
 func _hit_test_any_button(pos: Vector2) -> String:
