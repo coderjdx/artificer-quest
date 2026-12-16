@@ -2,6 +2,12 @@
 
 Isometric 3D action-RPG prototype set on **Faelnor** (continent **Aurelion**, city **Altrieds**, Year **0043 3A**) starring **Elunala Lumina** (`she/her`), built with Godot 4.7's **Mobile** renderer for Android `.apk` export and desktop play with **Multi-Touch**, **Gamepad/Controller**, and **Keyboard/Mouse**.
 
+## Android APK Download
+
+Prebuilt signed debug `.apk` builds (`arm64-v8a`, Godot 4.7.2 Mobile) are built automatically by GitHub Actions on every push to `main`:
+- **Direct APK download (GitHub Releases)**: https://github.com/coderjdx/artificer-quest/releases
+- **Workflow Artifacts (GitHub Actions)**: https://github.com/coderjdx/artificer-quest/actions
+
 ## Quick Launch (macOS Desktop Test)
 
 ```bash

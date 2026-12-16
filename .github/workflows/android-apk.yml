@@ -1,0 +1,141 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Export Android APK (Godot 4.7.2)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Godot 4.7.2 editor & export templates
+        uses: actions/cache@v4
+        with:
+          path: /tmp/godot-cache
+          key: godot-4.7.2-stable-android-v1
+
+      - name: Install Godot 4.7.2 & export templates
+        run: |
+          mkdir -p /tmp/godot-cache
+          GODOT_ZIP="/tmp/godot-cache/Godot_v4.7.2-stable_linux.x86_64.zip"
+          TEMPLATES_TPZ="/tmp/godot-cache/Godot_v4.7.2-stable_export_templates.tpz"
+
+          if [ ! -s "$GODOT_ZIP" ]; then
+            curl -fsSL "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip" -o "$GODOT_ZIP"
+          fi
+          if [ ! -s "$TEMPLATES_TPZ" ]; then
+            curl -fsSL "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz" -o "$TEMPLATES_TPZ"
+          fi
+
+          mkdir -p "$HOME/.local/bin"
+          unzip -q -o "$GODOT_ZIP" -d "$HOME/.local/bin"
+          mv -f "$HOME/.local/bin/Godot_v4.7.2-stable_linux.x86_64" "$HOME/.local/bin/godot"
+          chmod +x "$HOME/.local/bin/godot"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+          TEMPLATES_DIR="$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          mkdir -p "$TEMPLATES_DIR" /tmp/godot-templates-extract
+          unzip -q -o "$TEMPLATES_TPZ" -d /tmp/godot-templates-extract
+          if [ -d /tmp/godot-templates-extract/templates ]; then
+            cp -r /tmp/godot-templates-extract/templates/* "$TEMPLATES_DIR/"
+          else
+            cp -r /tmp/godot-templates-extract/* "$TEMPLATES_DIR/"
+          fi
+          rm -rf /tmp/godot-templates-extract
+
+      - name: Configure Android SDK, debug keystore & Godot editor settings
+        run: |
+          ANDROID_SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Using ANDROID_SDK=$ANDROID_SDK"
+
+          APKSIGNER_BIN=$(ls -1 "$ANDROID_SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$APKSIGNER_BIN" ]; then
+            SDKMANAGER="$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager"
+            yes | "$SDKMANAGER" "platform-tools" "build-tools;35.0.0" "platforms;android-35" >/dev/null
+            APKSIGNER_BIN=$(ls -1 "$ANDROID_SDK"/build-tools/*/apksigner | sort -V | tail -n 1)
+          fi
+          echo "APKSIGNER_BIN=$APKSIGNER_BIN" >> "$GITHUB_ENV"
+
+          KEYSTORE_DIR="$HOME/.local/share/godot/keystores"
+          KEYSTORE_PATH="$KEYSTORE_DIR/debug.keystore"
+          mkdir -p "$KEYSTORE_DIR"
+          if [ ! -f "$KEYSTORE_PATH" ]; then
+            keytool -genkey -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          mkdir -p "$HOME/.config/godot"
+          printf '%s\n' \
+            '[gd_resource type="EditorSettings" format=3]' \
+            '' \
+            '[resource]' \
+            "export/android/java_sdk_path = \"${JAVA_HOME}\"" \
+            "export/android/android_sdk_path = \"${ANDROID_SDK}\"" \
+            "export/android/debug_keystore = \"${KEYSTORE_PATH}\"" \
+            'export/android/debug_keystore_user = "androiddebugkey"' \
+            'export/android/debug_keystore_pass = "android"' \
+            > "$HOME/.config/godot/editor_settings-4.7.tres"
+
+      - name: Import project assets & export Android APK
+        run: |
+          mkdir -p build
+          godot --headless --import --quit
+          godot --headless --export-debug "Android" build/artificer-quest.apk
+          test -s build/artificer-quest.apk
+          ls -lh build/artificer-quest.apk
+          "$APKSIGNER_BIN" verify --verbose build/artificer-quest.apk
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: artificer-quest-android-apk
+          path: build/artificer-quest.apk
+          retention-days: 30
+
+      - name: Publish rolling Latest Android APK release
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Faelnor: Artificer Quest (Latest Android APK)"
+          prerelease: true
+          make_latest: true
+          body: |
+            Automated Android APK build (`arm64-v8a`, Godot 4.7.2 Mobile) from commit `${{ github.sha }}`.
+            Download `artificer-quest.apk` below to sideload on Android.
+          files: build/artificer-quest.apk
+
+      - name: Publish tagged GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/artificer-quest.apk
