@@ -50,4 +50,8 @@ Or open in Godot Editor:
   - **Zone 4 (Auracite Mineworks)**: Dual mine-rail tracks, glowing Auracite crystal clusters, and **Mini-Boss Scavenger Captain Varkas** with his elite crew.
   - **Zone 5 (Obsidian Descent & Rest Brazier)**: Switchback descent overlook with a **Field Rest Brazier** (`100% HP` & Quick Item refill).
   - **Zone 6 (Sunken Obsidian Basin)**: Fractured obsidian crater with wall-bounce terraces, destructible cover pillars, and the 3-phase **Blight-Scaled Ridge-Stalker** boss battle.
-- **Procedural Triplanar PBR Terrain (`TerrainKit`)**: 7 tileable `512×512` `albedo` + `normal` + `roughness` texture sets (`flagstone`, `slate_ground`, `cliff_rock`, `moss_terrace`, `timber_wood`, `wallbounce_rune`, `basin_obsidian`) plus floating mini HP bars and 5 distinct enemy archetypes.
+- **Procedural + Scanned CC0 Terrain, Props & Models (`TerrainKit`)**: 1K scanned **Poly Haven (CC0)** PBR textures (`flagstone`, `slate_ground`, `cliff_rock`, `moss_terrace`, `timber_wood`, `basin_obsidian`), HDRI skies (`alps_field`, `drackenstein_quarry_puresky`), and scanned rock boulders alongside stylized **KayKit (CC0)** modular dungeon ruins, chests, barrels, Hub stations/NPCs, humanoid enemies (`Rogue_Hooded`, `Rogue`, `Barbarian`, `Knight`), and Blender-sculpted beasts (**Quarry Hound** & **Blight-Scaled Ridge-Stalker**).
+
+## CC0 Asset Credits
+- **Poly Haven (`polyhaven.com`)**: Scanned CC0 PBR terrain/character textures, boulders, and mountain/quarry HDRI skies.
+- **Kay Lousberg — KayKit (`kaylousberg.itch.io`)**: CC0 *Dungeon Remastered 1.0* props and *Character Pack: Adventures 1.0* humanoid models & animations.

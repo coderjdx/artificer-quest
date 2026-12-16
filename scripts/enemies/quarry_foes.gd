@@ -21,6 +21,8 @@ var _captain_cycle := 0
 var _locked_dir := Vector3.FORWARD
 var _bolt_aim_dir := Vector3.FORWARD
 var _aim_line: MeshInstance3D = null
+var _anim_player: AnimationPlayer = null
+var _anim_state := ""
 
 
 class EnemyBolt extends Area3D:
@@ -197,7 +199,57 @@ func _add_part(mesh: Mesh, pos: Vector3, mat: StandardMaterial3D, rot := Vector3
 	return mi
 
 
+func _walk_glb_nodes(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		_meshes.append(mi)
+		_base_mats.append(mi.material_override)
+	elif n is AnimationPlayer and _anim_player == null:
+		_anim_player = n as AnimationPlayer
+	for c in n.get_children():
+		_walk_glb_nodes(c)
+
+
+func _load_enemy_glb(res_path: String, scale_f := 1.0, rot_y := PI) -> bool:
+	if not ResourceLoader.exists(res_path):
+		return false
+	var ps := load(res_path) as PackedScene
+	if ps == null:
+		return false
+	var inst := ps.instantiate() as Node3D
+	if inst == null:
+		return false
+	inst.scale = Vector3.ONE * scale_f
+	inst.rotation.y = rot_y
+	_visual_root.add_child(inst)
+	_walk_glb_nodes(inst)
+	_set_anim_state("idle")
+	return true
+
+
+func _set_anim_state(target: String) -> void:
+	if _anim_player == null or _anim_state == target:
+		return
+	var keys: Array[String] = []
+	match target:
+		"attack": keys = ["1h_melee_attack", "2h_melee_attack", "ranged_shoot", "attack"]
+		"aim":    keys = ["ranged_aim", "ranged_shoot", "idle"]
+		"run":    keys = ["running_a", "running", "walk"]
+		_:        keys = ["idle"]
+	for kw in keys:
+		for anim_name in _anim_player.get_animation_list():
+			if kw in anim_name.to_lower():
+				var anim := _anim_player.get_animation(anim_name)
+				if anim != null and (target == "idle" or target == "run" or target == "aim"):
+					anim.loop_mode = Animation.LOOP_LINEAR
+				_anim_player.play(anim_name, 0.12)
+				_anim_state = target
+				return
+
+
 func _build_scavenger_visual() -> void:
+	if _load_enemy_glb("res://assets/models/kaykit_chars/Rogue_Hooded.glb", 0.78, PI):
+		return
 	var body_mat := _make_mat(Color(0.36, 0.25, 0.20), 0.76)
 	var steel_mat := _make_mat(Color(0.45, 0.48, 0.52), 0.45, 0.45)
 
@@ -215,6 +267,8 @@ func _build_scavenger_visual() -> void:
 
 
 func _build_hound_visual() -> void:
+	if _load_enemy_glb("res://assets/models/enemies/quarry_hound.glb", 1.05, 0.0):
+		return
 	var fur_mat := _make_mat(Color(0.24, 0.20, 0.19), 0.86)
 	var eye_mat := _make_mat(Color(1.0, 0.52, 0.14), 0.3, 0.0, Color(1.0, 0.52, 0.14), 2.0)
 
@@ -243,28 +297,29 @@ func _build_hound_visual() -> void:
 
 
 func _build_crossbowman_visual() -> void:
-	var coat_mat := _make_mat(Color(0.20, 0.30, 0.24), 0.78)
-	var wood_mat := _make_mat(Color(0.40, 0.26, 0.15), 0.72)
-	var helm_mat := _make_mat(Color(0.36, 0.39, 0.44), 0.48, 0.4)
+	var loaded := _load_enemy_glb("res://assets/models/kaykit_chars/Rogue.glb", 0.78, PI)
+	if not loaded:
+		var coat_mat := _make_mat(Color(0.20, 0.30, 0.24), 0.78)
+		var wood_mat := _make_mat(Color(0.40, 0.26, 0.15), 0.72)
+		var helm_mat := _make_mat(Color(0.36, 0.39, 0.44), 0.48, 0.4)
 
-	var torso := BoxMesh.new()
-	torso.size = Vector3(0.56, 0.78, 0.36)
-	_add_part(torso, Vector3(0.0, 0.96, 0.0), coat_mat)
+		var torso := BoxMesh.new()
+		torso.size = Vector3(0.56, 0.78, 0.36)
+		_add_part(torso, Vector3(0.0, 0.96, 0.0), coat_mat)
 
-	var helm := CylinderMesh.new()
-	helm.top_radius = 0.18
-	helm.bottom_radius = 0.28
-	helm.height = 0.26
-	_add_part(helm, Vector3(0.0, 1.52, 0.0), helm_mat)
+		var helm := CylinderMesh.new()
+		helm.top_radius = 0.18
+		helm.bottom_radius = 0.28
+		helm.height = 0.26
+		_add_part(helm, Vector3(0.0, 1.52, 0.0), helm_mat)
 
-	# Repeating crossbow held forward
-	var stock := BoxMesh.new()
-	stock.size = Vector3(0.14, 0.12, 0.76)
-	_add_part(stock, Vector3(0.22, 1.06, -0.44), wood_mat)
+		var stock := BoxMesh.new()
+		stock.size = Vector3(0.14, 0.12, 0.76)
+		_add_part(stock, Vector3(0.22, 1.06, -0.44), wood_mat)
 
-	var prod := BoxMesh.new()
-	prod.size = Vector3(0.68, 0.08, 0.10)
-	_add_part(prod, Vector3(0.22, 1.06, -0.74), helm_mat)
+		var prod := BoxMesh.new()
+		prod.size = Vector3(0.68, 0.08, 0.10)
+		_add_part(prod, Vector3(0.22, 1.06, -0.74), helm_mat)
 
 	# Aim sight line (visible only during shot telegraph)
 	var line := MeshInstance3D.new()
@@ -279,6 +334,8 @@ func _build_crossbowman_visual() -> void:
 
 
 func _build_bruiser_visual() -> void:
+	if _load_enemy_glb("res://assets/models/kaykit_chars/Barbarian.glb", 0.96, PI):
+		return
 	var armor_mat := _make_mat(Color(0.30, 0.32, 0.36), 0.55, 0.48)
 	var leather_mat := _make_mat(Color(0.32, 0.21, 0.15), 0.80)
 	var eye_mat := _make_mat(Color(1.0, 0.35, 0.15), 0.3, 0.0, Color(1.0, 0.35, 0.15), 2.2)
@@ -313,6 +370,8 @@ func _build_bruiser_visual() -> void:
 
 
 func _build_captain_visual() -> void:
+	if _load_enemy_glb("res://assets/models/kaykit_chars/Knight.glb", 1.08, PI):
+		return
 	var brass_mat := _make_mat(Color(0.66, 0.50, 0.24), 0.38, 0.65)
 	var cape_mat := _make_mat(Color(0.62, 0.14, 0.16), 0.72)
 	var steel_mat := _make_mat(Color(0.58, 0.62, 0.68), 0.34, 0.7)
@@ -396,6 +455,13 @@ func _tick_ai(delta: float) -> void:
 	velocity.z += _knockback.z
 	_knockback = _knockback.move_toward(Vector3.ZERO, 18.0 * delta)
 	move_and_slide()
+
+	if is_winding_up:
+		_set_anim_state("aim" if foe_kind == FoeKind.CROSSBOWMAN else "attack")
+	elif Vector2(velocity.x, velocity.z).length() > 0.6:
+		_set_anim_state("run")
+	else:
+		_set_anim_state("idle")
 
 
 func _clear_telegraph() -> void:

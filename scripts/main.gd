@@ -118,6 +118,9 @@ func _clear_zone_nodes() -> void:
 	if is_instance_valid(_expedition_node):
 		_expedition_node.queue_free()
 		_expedition_node = null
+	for c in _world_container.get_children():
+		if c != _proj_container and c != _camera_rig and c != _player:
+			c.queue_free()
 
 
 func _enter_hub() -> void:
@@ -375,12 +378,12 @@ func _run_screenshot_capture() -> void:
 			break
 	if boss != null:
 		boss.take_damage(310.0, 40.0, Vector3.ZERO, "blaze", true)  # Trigger Phase 2!
-		await get_tree().create_timer(0.20).timeout
-		boss.global_position = Vector3(-1.2, -1.2, -191.5)
+		await get_tree().create_timer(0.52).timeout
+		boss.global_position = Vector3(-1.2, -1.2, -189.5)
 		boss.state = RidgeStalkerBoss.BossState.CHASE
 		boss._emit_ground_shockwave(boss.global_position)
 		_player.try_jump()
-		await get_tree().create_timer(0.26).timeout
+		await get_tree().create_timer(0.24).timeout
 		await get_tree().process_frame
 		await get_tree().process_frame
 		_save_shot(sdir + "/05_boss_phase2_shockwave.png")
@@ -418,8 +421,8 @@ func _run_screenshot_capture() -> void:
 	_player.touch_bow_charging = false
 	_player.bow_cooldown = 0.0
 	_player.dagger_cooldown = 0.0
-	_player.trigger_dagger_defense()
-	await get_tree().create_timer(0.18).timeout
+	_player._perform_quick_dagger_slash()
+	await get_tree().create_timer(0.14).timeout
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_save_shot(sdir + "/08_elunala_closeup_dagger.png")

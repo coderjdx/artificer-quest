@@ -115,6 +115,7 @@ var _static_string_mesh: MeshInstance3D = null
 var _static_string_surf := -1
 var _static_string_mat: Material = null
 var _hidden_string_mat: StandardMaterial3D = null
+var _auracite_gem_mat: StandardMaterial3D = null
 
 
 func _ready() -> void:
@@ -163,6 +164,7 @@ func _load_character_model() -> void:
 	if ap:
 		ap.stop()
 
+	_enhance_elunala_materials(inst)
 	_skeleton = _find_skel(inst)
 	if _skeleton:
 		var tracked := [
@@ -251,7 +253,22 @@ func _setup_hand_weapons(inst: Node) -> void:
 		if bps != null:
 			var b_inst := bps.instantiate()
 			_bow_mount.add_child(b_inst)
+			_enhance_elunala_materials(b_inst)
 			_locate_static_bowstring(b_inst)
+
+		_auracite_gem_mat = StandardMaterial3D.new()
+		_auracite_gem_mat.albedo_color = Color(1.0, 0.44, 0.14)
+		_auracite_gem_mat.emission_enabled = true
+		_auracite_gem_mat.emission = Color(1.0, 0.44, 0.14)
+		_auracite_gem_mat.emission_energy_multiplier = 3.2
+		var gem_mi := MeshInstance3D.new()
+		var gm := BoxMesh.new()
+		gm.size = Vector3(0.028, 0.046, 0.028)
+		gem_mi.mesh = gm
+		gem_mi.material_override = _auracite_gem_mat
+		gem_mi.position = Vector3(0.0, 0.028, 0.042)
+		gem_mi.rotation = Vector3(0.25, 0.78, 0.0)
+		_bow_mount.add_child(gem_mi)
 
 		_create_draw_arrow_vfx(_bow_mount)
 
@@ -277,6 +294,7 @@ func _setup_hand_weapons(inst: Node) -> void:
 			d_inst.position = Vector3(0.0, -0.052, 0.0)
 			d_inst.scale = Vector3.ONE * 1.15
 			_dagger_mesh.add_child(d_inst)
+			_enhance_elunala_materials(d_inst)
 
 
 func _locate_static_bowstring(n: Node) -> void:
@@ -386,7 +404,65 @@ func refresh_from_game_state(full_heal: bool = false) -> void:
 		hp = minf(hp, max_hp)
 	max_ether_cells = kit.base_max_ether_cells + (1 if GameState.has_passive("pas_kinetic_siphon") else 0)
 	ether_cells = minf(ether_cells, float(max_ether_cells))
+	if _auracite_gem_mat != null:
+		var elem_col: Color = AuraciteDB.get_crystal(GameState.sockets.get("bow_element", "elem_blaze")).get("color", Color(1.0, 0.44, 0.14))
+		_auracite_gem_mat.albedo_color = elem_col
+		_auracite_gem_mat.emission = elem_col
 	stats_changed.emit()
+
+
+func _enhance_elunala_materials(root: Node) -> void:
+	var l_nrm: Texture2D = load("res://assets/textures/character/leather_normal.jpg") if ResourceLoader.exists("res://assets/textures/character/leather_normal.jpg") else null
+	var l_rgh: Texture2D = load("res://assets/textures/character/leather_rough.jpg") if ResourceLoader.exists("res://assets/textures/character/leather_rough.jpg") else null
+	var f_nrm: Texture2D = load("res://assets/textures/character/fabric_normal.jpg") if ResourceLoader.exists("res://assets/textures/character/fabric_normal.jpg") else null
+	_apply_pbr_detail_walk(root, l_nrm, l_rgh, f_nrm)
+
+
+func _apply_pbr_detail_walk(n: Node, l_nrm: Texture2D, l_rgh: Texture2D, f_nrm: Texture2D) -> void:
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+		var mi := n as MeshInstance3D
+		var node_tag := mi.name.to_lower()
+		for si in mi.mesh.get_surface_count():
+			var base_mat := mi.get_active_material(si)
+			if not (base_mat is StandardMaterial3D):
+				continue
+			var mname := base_mat.resource_name.to_lower() + " " + node_tag
+			if "bowstring" in mname:
+				continue
+			var sm := (base_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+			if "gold" in mname or "ornate" in mname or "circlet" in mname:
+				sm.metallic = 0.86
+				sm.roughness = 0.24
+				sm.clearcoat_enabled = true
+				sm.clearcoat = 0.45
+			elif "steel" in mname or "blade" in mname:
+				sm.metallic = 0.92
+				sm.roughness = 0.20
+			elif "leather" in mname or "strap" in mname or "belt" in mname or "quiver" in mname or "glove" in mname:
+				if l_nrm != null and sm.normal_texture == null:
+					sm.normal_enabled = true
+					sm.normal_scale = 0.80
+					sm.normal_texture = l_nrm
+					sm.uv1_scale = Vector3(2.4, 2.4, 2.4)
+				if l_rgh != null and sm.roughness_texture == null:
+					sm.roughness = 0.90
+					sm.roughness_texture = l_rgh
+			elif "ivory" in mname or "cloth" in mname or "skirt" in mname or "coat" in mname or "armor" in mname:
+				if f_nrm != null and sm.normal_texture == null:
+					sm.normal_enabled = true
+					sm.normal_scale = 0.42
+					sm.normal_texture = f_nrm
+					sm.uv1_scale = Vector3(3.8, 3.8, 3.8)
+				sm.rim_enabled = true
+				sm.rim = 0.26
+				sm.rim_tint = 0.60
+			elif "hair" in mname or "skin" in mname or "face" in mname:
+				sm.rim_enabled = true
+				sm.rim = 0.22
+				sm.rim_tint = 0.68
+			mi.set_surface_override_material(si, sm)
+	for c in n.get_children():
+		_apply_pbr_detail_walk(c, l_nrm, l_rgh, f_nrm)
 
 
 func set_nearby_interactable(node: Node3D, prompt: String) -> void:

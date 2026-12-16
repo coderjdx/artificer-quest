@@ -63,9 +63,40 @@ func _build_collider() -> void:
 	add_child(col)
 
 
+func _walk_boss_meshes(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		_meshes.append(mi)
+		_base_mats.append(mi.material_override)
+		if "blightvein" in mi.name.to_lower() and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+			var m := mi.get_active_material(0)
+			if m is StandardMaterial3D:
+				_vein_mat = (m as StandardMaterial3D).duplicate() as StandardMaterial3D
+				mi.set_surface_override_material(0, _vein_mat)
+	for c in n.get_children():
+		_walk_boss_meshes(c)
+
+
 func _build_visual() -> void:
 	_visual_root = Node3D.new()
 	add_child(_visual_root)
+
+	_vein_mat = StandardMaterial3D.new()
+	_vein_mat.albedo_color = Color(0.68, 0.22, 0.92)
+	_vein_mat.emission_enabled = true
+	_vein_mat.emission = Color(0.62, 0.18, 0.95)
+	_vein_mat.emission_energy_multiplier = 2.0
+
+	var boss_glb := "res://assets/models/enemies/ridge_stalker_boss.glb"
+	if ResourceLoader.exists(boss_glb):
+		var ps := load(boss_glb) as PackedScene
+		if ps != null:
+			var inst := ps.instantiate() as Node3D
+			if inst != null:
+				inst.scale = Vector3.ONE * 1.15
+				_visual_root.add_child(inst)
+				_walk_boss_meshes(inst)
+				return
 
 	var scale_mat := StandardMaterial3D.new()
 	scale_mat.albedo_color = Color(0.16, 0.14, 0.19)
@@ -74,12 +105,6 @@ func _build_visual() -> void:
 	var horn_mat := StandardMaterial3D.new()
 	horn_mat.albedo_color = Color(0.28, 0.25, 0.22)
 	horn_mat.roughness = 0.45
-
-	_vein_mat = StandardMaterial3D.new()
-	_vein_mat.albedo_color = Color(0.68, 0.22, 0.92)
-	_vein_mat.emission_enabled = true
-	_vein_mat.emission = Color(0.62, 0.18, 0.95)
-	_vein_mat.emission_energy_multiplier = 2.0
 
 	# Predatory armored torso
 	var torso := MeshInstance3D.new()

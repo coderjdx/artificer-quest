@@ -42,25 +42,29 @@ func build_hub(player_ref: ArtificerController) -> void:
 
 
 func _setup_sky_and_moon() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.20, 0.35, 0.58)
-	sky_mat.sky_horizon_color = Color(0.58, 0.70, 0.84)
-	sky_mat.ground_bottom_color = Color(0.24, 0.25, 0.28)
-	sky_mat.ground_horizon_color = Color(0.46, 0.49, 0.54)
-	sky_mat.sun_angle_max = 18.0
 	var sky := Sky.new()
-	sky.sky_material = sky_mat
+	var hdri_path := "res://assets/textures/hdri/altrieds_sky.hdr"
+	if ResourceLoader.exists(hdri_path):
+		var pan := PanoramaSkyMaterial.new()
+		pan.panorama = load(hdri_path)
+		pan.energy_multiplier = 0.95
+		sky.sky_material = pan
+	else:
+		var sky_mat := ProceduralSkyMaterial.new()
+		sky_mat.sky_top_color = Color(0.20, 0.35, 0.58)
+		sky_mat.sky_horizon_color = Color(0.58, 0.70, 0.84)
+		sky.sky_material = sky_mat
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.42
+	env.ambient_light_energy = 0.50
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
 	env.glow_hdr_threshold = 1.35
-	env.glow_intensity = 0.35
+	env.glow_intensity = 0.38
 
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -153,10 +157,14 @@ func _build_terrace_platform() -> void:
 	inlay.position = Vector3(0.0, 0.01, 0.0)
 	body.add_child(inlay)
 
-	# Stratified mountain cliffs rising along north edge (Altrieds exterior mountain slope)
+	# Stratified mountain cliffs & scanned Poly Haven boulders rising along north edge
 	TerrainKit.add_cliff_wall(self, Vector3(0.0, 5.5, -18.5), Vector3(32.0, 12.0, 7.0), mountain_mat, 0.0, 3)
 	TerrainKit.add_cliff_wall(self, Vector3(-13.5, 4.2, -13.0), Vector3(11.0, 9.0, 6.0), mountain_mat, 0.45, 2)
 	TerrainKit.add_cliff_wall(self, Vector3(13.5, 4.2, -13.0), Vector3(11.0, 9.0, 6.0), mountain_mat, -0.45, 2)
+	TerrainKit.add_boulder(self, Vector3(-9.5, 0.0, -12.6), 2.1, 0, 0.6)
+	TerrainKit.add_boulder(self, Vector3(9.5, 0.0, -12.6), 2.3, 1, -0.8)
+	TerrainKit.add_boulder(self, Vector3(-5.2, 0.0, -14.2), 1.8, 1, 1.2)
+	TerrainKit.add_boulder(self, Vector3(5.2, 0.0, -14.2), 1.9, 0, -1.1)
 
 	# Warm guildhouse lantern posts framing northern edge
 	TerrainKit.add_lantern_post(self, Vector3(-3.8, 0.0, -11.4), wood_mat, Color(1.0, 0.78, 0.36), true)
@@ -201,38 +209,31 @@ func _add_station(sid: String, prompt: String, pos: Vector3, accent: Color, capt
 	col.position = Vector3(0.0, 1.0, 0.0)
 	st.add_child(col)
 
-	# Pedestal / NPC silhouette
-	var pmat := StandardMaterial3D.new()
-	pmat.albedo_color = Color(0.24, 0.26, 0.32)
-	var ped := MeshInstance3D.new()
-	var pm := CylinderMesh.new()
-	pm.top_radius = 0.75
-	pm.bottom_radius = 0.85
-	pm.height = 1.05
-	ped.mesh = pm
-	ped.material_override = pmat
-	ped.position = Vector3(0.0, 0.52, 0.0)
-	st.add_child(ped)
+	# KayKit station diorama set + NPCs facing hub center
+	var to_center := Vector3(-pos.x, 0.0, -pos.z)
+	var yaw := atan2(to_center.x, to_center.z) if to_center.length_squared() > 0.01 else 0.0
+	TerrainKit.add_hub_station_set(st, sid, Vector3.ZERO, yaw)
 
 	var gmat := StandardMaterial3D.new()
 	gmat.albedo_color = accent
 	gmat.emission_enabled = true
 	gmat.emission = accent
-	gmat.emission_energy_multiplier = 2.2
-	var gem := MeshInstance3D.new()
-	var gm := SphereMesh.new()
-	gm.radius = 0.28
-	gm.height = 0.55
-	gem.mesh = gm
-	gem.material_override = gmat
-	gem.position = Vector3(0.0, 1.45, 0.0)
-	st.add_child(gem)
+	gmat.emission_energy_multiplier = 2.0
+	var beacon_ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 1.15
+	tm.outer_radius = 1.32
+	beacon_ring.mesh = tm
+	beacon_ring.material_override = gmat
+	beacon_ring.position = Vector3(0.0, 0.06, 0.0)
+	beacon_ring.scale = Vector3(1.0, 0.25, 1.0)
+	st.add_child(beacon_ring)
 
 	var lbl := Label3D.new()
 	lbl.text = caption
-	lbl.position = Vector3(0.0, 2.35, 0.0)
+	lbl.position = Vector3(0.0, 2.55, 0.0)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.font_size = 38
+	lbl.font_size = 36
 	lbl.modulate = accent
 	lbl.outline_size = 8
 	st.add_child(lbl)

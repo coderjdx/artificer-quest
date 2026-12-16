@@ -149,20 +149,27 @@ func _init_materials() -> void:
 
 
 func _setup_lighting() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.14, 0.22, 0.38)
-	sky_mat.sky_horizon_color = Color(0.42, 0.50, 0.62)
-	sky_mat.ground_bottom_color = Color(0.16, 0.14, 0.14)
-	sky_mat.ground_horizon_color = Color(0.32, 0.30, 0.28)
 	var sky := Sky.new()
-	sky.sky_material = sky_mat
+	var hdri_path := "res://assets/textures/hdri/quarry_sky.hdr"
+	if ResourceLoader.exists(hdri_path):
+		var pan := PanoramaSkyMaterial.new()
+		pan.panorama = load(hdri_path)
+		pan.energy_multiplier = 0.90
+		sky.sky_material = pan
+	else:
+		var sky_mat := ProceduralSkyMaterial.new()
+		sky_mat.sky_top_color = Color(0.14, 0.22, 0.38)
+		sky_mat.sky_horizon_color = Color(0.42, 0.50, 0.62)
+		sky.sky_material = sky_mat
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.72
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
-	env.glow_intensity = 0.55
+	env.glow_intensity = 0.52
 
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -195,6 +202,9 @@ func _build_zone1_supply_road() -> void:
 	TerrainKit.add_lantern_post(self, Vector3(-7.6, 0.0, -7.0), _mat_wood, Color(1.0, 0.76, 0.35), true)
 	TerrainKit.add_lantern_post(self, Vector3(7.6, 0.0, -21.0), _mat_wood, Color(1.0, 0.76, 0.35), false)
 	TerrainKit.add_ruin_pillar(self, Vector3(-4.2, 0.0, -23.0), 3.1, _mat_flagstone, true, false)
+	TerrainKit.add_boulder(self, Vector3(-9.5, 0.0, -2.0), 2.1, 0, 0.4)
+	TerrainKit.add_boulder(self, Vector3(-9.6, 0.0, -14.0), 2.3, 1, -0.9)
+	TerrainKit.add_rubble(self, Vector3(8.5, 0.0, -8.5), 0.7, false)
 
 	TerrainKit.add_block(self, Vector3(-8.8, 1.5, -27.5), Vector3(6.2, 3.0, 1.4), _mat_cliff)
 	TerrainKit.add_block(self, Vector3(8.8, 1.5, -27.5), Vector3(6.2, 3.0, 1.4), _mat_cliff, false, true)
@@ -222,6 +232,9 @@ func _build_zone2_excavation_yards() -> void:
 	TerrainKit.add_crate_pile(self, Vector3(7.6, 1.8, -58.0), _mat_wood, -0.5)
 	TerrainKit.add_ruin_pillar(self, Vector3(5.8, 1.8, -45.5), 3.4, _mat_flagstone, true, false)
 	TerrainKit.add_crystal_cluster(self, Vector3(-10.5, 1.8, -52.0), Color(0.26, 0.82, 1.0), 1.35, true)  # Light #2
+	TerrainKit.add_boulder(self, Vector3(-12.2, 1.8, -40.5), 2.4, 1, 0.5)
+	TerrainKit.add_boulder(self, Vector3(-12.0, 1.8, -62.5), 2.2, 0, -0.7)
+	TerrainKit.add_rubble(self, Vector3(10.8, 1.8, -50.0), 1.1, true)
 
 	# West Optional Supply Alcove (Supply Cache #1)
 	TerrainKit.add_block(self, Vector3(-18.5, 0.8, -53.0), Vector3(9.5, 2.0, 9.5), _mat_moss)
@@ -261,7 +274,7 @@ func _build_zone3_broken_terraces() -> void:
 		GameState.grant_spare_bow_plus1()
 		GameState.add_crystal("storm", 1, 1)
 		chest_opened.emit("TREASURE FOUND: Spare Bow +1 & Storm-Tuned Auracite (Lv.1)!")
-	)
+	, true)
 
 	# Ramp down from Elevated East Ledge onto North Terrace (Y = 3.4)
 	TerrainKit.add_ramp(self, Vector3(9.0, 4.6, -92.5), Vector3(6.0, 3.4, -95.5), 4.2, 0.6, _mat_wood)
@@ -300,6 +313,9 @@ func _build_zone4_auracite_mineworks() -> void:
 
 	TerrainKit.add_crystal_cluster(self, Vector3(-12.0, 4.2, -132.0), Color(0.95, 0.70, 0.20), 1.45, true)  # Light #3
 	TerrainKit.add_crystal_cluster(self, Vector3(12.0, 4.2, -132.0), Color(0.28, 0.86, 0.96), 1.45, true)  # Light #4
+	TerrainKit.add_boulder(self, Vector3(-13.4, 4.2, -121.0), 2.4, 0, 0.2)
+	TerrainKit.add_boulder(self, Vector3(-13.2, 4.2, -143.5), 2.6, 1, -0.6)
+	TerrainKit.add_rubble(self, Vector3(11.2, 4.2, -123.0), 0.5, true)
 
 	TerrainKit.add_block(self, Vector3(-10.6, 5.7, -151.2), Vector3(9.6, 3.0, 1.4), _mat_cliff)
 	TerrainKit.add_block(self, Vector3(10.6, 5.7, -151.2), Vector3(9.6, 3.0, 1.4), _mat_cliff, false, true)
@@ -352,8 +368,11 @@ func _build_zone6_boss_basin() -> void:
 	TerrainKit.add_cliff_wall(self, Vector3(-19.5, 2.8, -190.0), Vector3(4.8, 10.0, 34.0), _mat_cliff, 0.0, 3)
 	TerrainKit.add_block(self, Vector3(18.6, -0.75, -190.0), Vector3(1.6, 1.3, 33.0), _mat_obsidian)
 
-	# Violet Blight Crystal Monolith behind Boss Spawn (Light #6)
+	# Violet Blight Crystal Monolith behind Boss Spawn (Light #6) & Obsidian Rim Boulders
 	TerrainKit.add_crystal_cluster(self, Vector3(0.0, -1.2, -203.2), Color(0.68, 0.24, 0.96), 1.85, true)
+	TerrainKit.add_boulder(self, Vector3(-13.0, -1.2, -203.0), 2.8, 0, 0.4)
+	TerrainKit.add_boulder(self, Vector3(13.0, -1.2, -203.0), 2.7, 1, -0.5)
+	TerrainKit.add_rubble(self, Vector3(-12.5, -1.2, -180.5), 0.8, true)
 
 	# 2 Wall-Bounceable Flanking Cliff Terraces for Boss Cliff Leap + player elevation dodge (Y = +1.4)
 	for sx in [-1.0, 1.0]:
@@ -593,7 +612,7 @@ func _on_boss_defeated(_boss: EnemyBase, pos: Vector3, c: int, s: int) -> void:
 	add_child(beacon)
 
 
-func _spawn_chest(pos: Vector3, prompt: String, callback: Callable) -> void:
+func _spawn_chest(pos: Vector3, prompt: String, callback: Callable, gold := false) -> void:
 	var chest := ChestInteractable.new()
 	chest.position = pos
 	chest.prompt_label = prompt
@@ -603,20 +622,19 @@ func _spawn_chest(pos: Vector3, prompt: String, callback: Callable) -> void:
 	col.shape = sph
 	chest.add_child(col)
 
-	var body := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(1.15, 0.78, 0.82)
-	body.mesh = bm
-	var cmat := StandardMaterial3D.new()
-	cmat.albedo_color = Color(0.86, 0.66, 0.22)
-	cmat.metallic = 0.55
-	cmat.roughness = 0.35
-	cmat.emission_enabled = true
-	cmat.emission = Color(0.86, 0.64, 0.18)
-	cmat.emission_energy_multiplier = 0.45
-	body.material_override = cmat
-	body.position = Vector3(0.0, 0.39, 0.0)
-	chest.add_child(body)
+	var mod := TerrainKit.add_chest_model(chest, gold)
+	if mod == null:
+		var body := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(1.15, 0.78, 0.82)
+		body.mesh = bm
+		var cmat := StandardMaterial3D.new()
+		cmat.albedo_color = Color(0.86, 0.66, 0.22)
+		cmat.metallic = 0.55
+		cmat.roughness = 0.35
+		body.material_override = cmat
+		body.position = Vector3(0.0, 0.39, 0.0)
+		chest.add_child(body)
 
 	chest.on_open = callback
 	add_child(chest)

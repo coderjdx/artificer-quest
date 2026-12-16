@@ -1,7 +1,18 @@
 class_name TerrainKit
 extends RefCounted
 
-## Reusable PBR triplanar material loader and quarry/hub environment prop builders.
+## Reusable PBR triplanar material loader (Poly Haven .jpg + custom .png),
+## cached CC0 GLB/glTF model instancer (KayKit & Poly Haven), and world builders.
+
+static var _scene_cache: Dictionary = {}
+
+
+static func _first_existing(paths: Array[String]) -> String:
+	for p in paths:
+		if ResourceLoader.exists(p):
+			return p
+	return ""
+
 
 static func make_pbr_mat(
 	tex_name: String,
@@ -19,17 +30,17 @@ static func make_pbr_mat(
 	mat.uv1_scale = Vector3(uv_scale, uv_scale, uv_scale)
 
 	var base := "res://assets/textures/terrain/%s" % tex_name
-	var alb_path := base + "_albedo.png"
-	var nrm_path := base + "_normal.png"
-	var rgh_path := base + "_rough.png"
+	var alb_path := _first_existing([base + "_albedo.jpg", base + "_albedo.png"])
+	var nrm_path := _first_existing([base + "_normal.jpg", base + "_normal.png"])
+	var rgh_path := _first_existing([base + "_rough.jpg", base + "_rough.png"])
 
-	if ResourceLoader.exists(alb_path):
+	if alb_path != "":
 		mat.albedo_texture = load(alb_path)
-	if ResourceLoader.exists(nrm_path):
+	if nrm_path != "":
 		mat.normal_enabled = true
 		mat.normal_scale = 1.15
 		mat.normal_texture = load(nrm_path)
-	if ResourceLoader.exists(rgh_path):
+	if rgh_path != "":
 		mat.roughness = 1.0
 		mat.roughness_texture = load(rgh_path)
 	else:
@@ -41,6 +52,61 @@ static func make_pbr_mat(
 		mat.emission_energy_multiplier = emission_energy
 
 	return mat
+
+
+static func _load_scene(res_path: String) -> PackedScene:
+	if _scene_cache.has(res_path):
+		return _scene_cache[res_path] as PackedScene
+	if not ResourceLoader.exists(res_path):
+		return null
+	var ps := load(res_path) as PackedScene
+	if ps != null:
+		_scene_cache[res_path] = ps
+	return ps
+
+
+static func _mark_occludable(n: Node) -> void:
+	if n is MeshInstance3D:
+		n.add_to_group("occludable")
+	for c in n.get_children():
+		_mark_occludable(c)
+
+
+static func _play_idle_anim(n: Node) -> void:
+	if n is AnimationPlayer:
+		var ap := n as AnimationPlayer
+		for anim_name in ap.get_animation_list():
+			if "idle" in anim_name.to_lower():
+				var anim := ap.get_animation(anim_name)
+				if anim != null:
+					anim.loop_mode = Animation.LOOP_LINEAR
+				ap.play(anim_name)
+				return
+	for c in n.get_children():
+		_play_idle_anim(c)
+
+
+static func spawn_model(
+	parent: Node3D,
+	res_path: String,
+	pos: Vector3,
+	rot_y := 0.0,
+	scale_v := Vector3.ONE,
+	occludable := false
+) -> Node3D:
+	var ps := _load_scene(res_path)
+	if ps == null:
+		return null
+	var inst := ps.instantiate() as Node3D
+	if inst == null:
+		return null
+	inst.position = pos
+	inst.rotation.y = rot_y
+	inst.scale = scale_v
+	if occludable:
+		_mark_occludable(inst)
+	parent.add_child(inst)
+	return inst
 
 
 static func add_block(
@@ -118,7 +184,7 @@ static func add_ramp(
 			rmesh.size = Vector3(0.24, 0.22, slope_len)
 			rail.mesh = rmesh
 			rail.material_override = curb_mat
-			rail.position = Vector3(sx * (width * 0.5 - 0.14), thickness * 0.5 + 0.08, 0.0)
+			rail.position = Vector3(float(sx) * (width * 0.5 - 0.14), thickness * 0.5 + 0.08, 0.0)
 			body.add_child(rail)
 
 	return body
@@ -145,6 +211,39 @@ static func add_cliff_wall(
 		sub.rotation.y = (0.12 if (i % 2 == 0) else -0.10)
 		body.add_child(sub)
 	return body
+
+
+static func add_boulder(
+	parent: Node3D,
+	pos: Vector3,
+	scale_f := 1.8,
+	variant := 0,
+	rot_y := 0.0
+) -> Node3D:
+	var path := (
+		"res://assets/models/polyhaven/boulder_01/boulder_01.gltf"
+		if (variant % 2 == 0)
+		else "res://assets/models/polyhaven/namaqualand_boulder_02/namaqualand_boulder_02.gltf"
+	)
+	return spawn_model(parent, path, pos + Vector3(0.0, 0.06 * scale_f, 0.0), rot_y, Vector3.ONE * scale_f, false)
+
+
+static func add_rubble(parent: Node3D, pos: Vector3, rot_y := 0.0, large := true) -> Node3D:
+	var path := (
+		"res://assets/models/kaykit_dungeon/rubble_large.gltf.glb"
+		if large
+		else "res://assets/models/kaykit_dungeon/rubble_half.gltf.glb"
+	)
+	return spawn_model(parent, path, pos, rot_y, Vector3.ONE * 0.85, false)
+
+
+static func add_chest_model(parent: Node3D, gold := false) -> Node3D:
+	var path := (
+		"res://assets/models/kaykit_dungeon/chest_gold.glb"
+		if gold
+		else "res://assets/models/kaykit_dungeon/chest.glb"
+	)
+	return spawn_model(parent, path, Vector3.ZERO, 0.0, Vector3.ONE * 0.78, false)
 
 
 static func add_crystal_cluster(
@@ -240,7 +339,7 @@ static func add_supply_cart(
 		wm.size = Vector3(1.96, 0.42, 0.10)
 		wall.mesh = wm
 		wall.material_override = wood_mat
-		wall.position = Vector3(0.0, 0.85, sz)
+		wall.position = Vector3(0.0, 0.85, float(sz))
 		body.add_child(wall)
 
 	for sx in [-0.65, 0.65]:
@@ -254,8 +353,12 @@ static func add_supply_cart(
 			wheel.mesh = wmesh
 			wheel.material_override = stone_mat
 			wheel.rotation.x = PI * 0.5
-			wheel.position = Vector3(sx, 0.34, sz)
+			wheel.position = Vector3(float(sx), 0.34, float(sz))
 			body.add_child(wheel)
+
+	# Pack KayKit keg + small crate on wagon bed for rich detail
+	spawn_model(body, "res://assets/models/kaykit_dungeon/keg_decorated.gltf.glb", Vector3(-0.35, 0.66, 0.0), 0.3, Vector3.ONE * 0.52)
+	spawn_model(body, "res://assets/models/kaykit_dungeon/barrel_small_stack.gltf.glb", Vector3(0.45, 0.66, 0.0), -0.4, Vector3.ONE * 0.50)
 
 	return body
 
@@ -269,26 +372,23 @@ static func add_crate_pile(parent: Node3D, pos: Vector3, wood_mat: Material, rot
 
 	var col := CollisionShape3D.new()
 	var bsh := BoxShape3D.new()
-	bsh.size = Vector3(1.55, 1.25, 1.45)
+	bsh.size = Vector3(1.65, 1.35, 1.65)
 	col.shape = bsh
-	col.position = Vector3(0.0, 0.62, 0.0)
+	col.position = Vector3(0.0, 0.67, 0.0)
 	body.add_child(col)
 
-	var crates := [
-		[Vector3(-0.34, 0.42, -0.20), Vector3(0.84, 0.84, 0.84), 0.1],
-		[Vector3(0.42, 0.36, 0.24), Vector3(0.72, 0.72, 0.72), -0.25],
-		[Vector3(-0.18, 1.06, -0.10), Vector3(0.56, 0.52, 0.56), 0.35],
-	]
-	for c in crates:
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = c[1]
-		mi.mesh = bm
-		mi.material_override = wood_mat
-		mi.position = c[0]
-		mi.rotation.y = c[2]
-		body.add_child(mi)
+	var spawned := spawn_model(body, "res://assets/models/kaykit_dungeon/crates_stacked.gltf.glb", Vector3(-0.1, 0.0, 0.0), 0.2, Vector3.ONE * 0.70)
+	spawn_model(body, "res://assets/models/kaykit_dungeon/barrel_large_decorated.gltf.glb", Vector3(0.75, 0.0, 0.35), -0.3, Vector3.ONE * 0.72)
+	if spawned != null:
+		return body
 
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1.1, 0.9, 1.1)
+	mi.mesh = bm
+	mi.material_override = wood_mat
+	mi.position = Vector3(0.0, 0.45, 0.0)
+	body.add_child(mi)
 	return body
 
 
@@ -305,44 +405,37 @@ static func add_lantern_post(
 
 	var post := MeshInstance3D.new()
 	var pm := CylinderMesh.new()
-	pm.top_radius = 0.09
-	pm.bottom_radius = 0.13
-	pm.height = 2.7
+	pm.top_radius = 0.08
+	pm.bottom_radius = 0.12
+	pm.height = 2.4
 	pm.radial_segments = 8
 	post.mesh = pm
 	post.material_override = wood_mat
-	post.position = Vector3(0.0, 1.35, 0.0)
+	post.position = Vector3(0.0, 1.2, 0.0)
 	root.add_child(post)
 
-	var arm := MeshInstance3D.new()
-	var am := BoxMesh.new()
-	am.size = Vector3(0.75, 0.10, 0.10)
-	arm.mesh = am
-	arm.material_override = wood_mat
-	arm.position = Vector3(0.32, 2.55, 0.0)
-	root.add_child(arm)
-
-	var lmat := StandardMaterial3D.new()
-	lmat.albedo_color = glow_color
-	lmat.emission_enabled = true
-	lmat.emission = glow_color
-	lmat.emission_energy_multiplier = 2.1
-
-	var orb := MeshInstance3D.new()
-	var om := BoxMesh.new()
-	om.size = Vector3(0.24, 0.34, 0.24)
-	orb.mesh = om
-	orb.material_override = lmat
-	orb.position = Vector3(0.62, 2.30, 0.0)
-	root.add_child(orb)
+	var torch := spawn_model(root, "res://assets/models/kaykit_dungeon/torch_lit.gltf.glb", Vector3(0.0, 2.55, 0.0), 0.0, Vector3.ONE * 0.95)
+	if torch == null:
+		var lmat := StandardMaterial3D.new()
+		lmat.albedo_color = glow_color
+		lmat.emission_enabled = true
+		lmat.emission = glow_color
+		lmat.emission_energy_multiplier = 2.1
+		var orb := MeshInstance3D.new()
+		var om := BoxMesh.new()
+		om.size = Vector3(0.24, 0.34, 0.24)
+		orb.mesh = om
+		orb.material_override = lmat
+		orb.position = Vector3(0.0, 2.35, 0.0)
+		root.add_child(orb)
 
 	if add_light:
 		var omni := OmniLight3D.new()
 		omni.light_color = glow_color
-		omni.light_energy = 1.65
-		omni.omni_range = 8.5
+		omni.light_energy = 1.85
+		omni.omni_range = 9.0
 		omni.shadow_enabled = false
-		omni.position = Vector3(0.62, 2.25, 0.0)
+		omni.position = Vector3(0.0, 2.6, 0.0)
 		root.add_child(omni)
 
 	return root
@@ -359,50 +452,40 @@ static func add_brazier(
 	root.position = pos
 	parent.add_child(root)
 
-	var base := MeshInstance3D.new()
-	var bm := CylinderMesh.new()
-	bm.top_radius = 0.42
-	bm.bottom_radius = 0.62
-	bm.height = 0.72
-	bm.radial_segments = 10
-	base.mesh = bm
-	base.material_override = stone_mat
-	base.position = Vector3(0.0, 0.36, 0.0)
-	root.add_child(base)
-
-	var bowl := MeshInstance3D.new()
-	var bwm := CylinderMesh.new()
-	bwm.top_radius = 0.68
-	bwm.bottom_radius = 0.38
-	bwm.height = 0.32
-	bwm.radial_segments = 10
-	bowl.mesh = bwm
-	bowl.material_override = stone_mat
-	bowl.position = Vector3(0.0, 0.84, 0.0)
-	root.add_child(bowl)
+	var col_mod := spawn_model(root, "res://assets/models/kaykit_dungeon/barrier_column.gltf.glb", Vector3.ZERO, 0.0, Vector3(0.65, 0.45, 0.65))
+	if col_mod == null:
+		var base := MeshInstance3D.new()
+		var bm := CylinderMesh.new()
+		bm.top_radius = 0.44
+		bm.bottom_radius = 0.62
+		bm.height = 0.85
+		base.mesh = bm
+		base.material_override = stone_mat
+		base.position = Vector3(0.0, 0.42, 0.0)
+		root.add_child(base)
 
 	var fmat := StandardMaterial3D.new()
 	fmat.albedo_color = flame_color
 	fmat.emission_enabled = true
 	fmat.emission = flame_color
-	fmat.emission_energy_multiplier = 2.4
+	fmat.emission_energy_multiplier = 2.6
 
 	var flame := MeshInstance3D.new()
 	var fm := SphereMesh.new()
-	fm.radius = 0.36
-	fm.height = 0.52
+	fm.radius = 0.34
+	fm.height = 0.56
 	flame.mesh = fm
 	flame.material_override = fmat
-	flame.position = Vector3(0.0, 1.04, 0.0)
+	flame.position = Vector3(0.0, 1.05, 0.0)
 	root.add_child(flame)
 
 	if add_light:
 		var omni := OmniLight3D.new()
 		omni.light_color = flame_color
-		omni.light_energy = 2.0
-		omni.omni_range = 10.5
+		omni.light_energy = 2.2
+		omni.omni_range = 11.0
 		omni.shadow_enabled = false
-		omni.position = Vector3(0.0, 1.45, 0.0)
+		omni.position = Vector3(0.0, 1.5, 0.0)
 		root.add_child(omni)
 
 	return root
@@ -428,39 +511,27 @@ static func add_ruin_pillar(
 	col.position = Vector3(0.0, height * 0.5, 0.0)
 	body.add_child(col)
 
-	var plinth := MeshInstance3D.new()
-	var pm := BoxMesh.new()
-	pm.size = Vector3(1.6, 0.42, 1.6)
-	plinth.mesh = pm
-	plinth.material_override = stone_mat
-	plinth.position = Vector3(0.0, 0.21, 0.0)
-	body.add_child(plinth)
+	var mod_path := (
+		"res://assets/models/kaykit_dungeon/rubble_half.gltf.glb"
+		if broken
+		else "res://assets/models/kaykit_dungeon/pillar_decorated.gltf.glb"
+	)
+	var sy := maxf(height / 4.0, 0.45) if not broken else maxf(height / 1.5, 0.7)
+	var mod := spawn_model(body, mod_path, Vector3.ZERO, 0.0, Vector3(0.75, sy, 0.75), occludable)
+	if mod != null:
+		return body
 
 	var shaft := MeshInstance3D.new()
 	var sm := CylinderMesh.new()
-	sm.top_radius = 0.56 if broken else 0.52
+	sm.top_radius = 0.52
 	sm.bottom_radius = 0.62
-	sm.height = height - 0.5
-	sm.radial_segments = 10
+	sm.height = height
 	shaft.mesh = sm
 	shaft.material_override = stone_mat
-	shaft.position = Vector3(0.0, 0.21 + (height - 0.5) * 0.5, 0.0)
+	shaft.position = Vector3(0.0, height * 0.5, 0.0)
 	if occludable:
 		shaft.add_to_group("occludable")
-		plinth.add_to_group("occludable")
 	body.add_child(shaft)
-
-	if not broken:
-		var cap := MeshInstance3D.new()
-		var cm := BoxMesh.new()
-		cm.size = Vector3(1.48, 0.36, 1.48)
-		cap.mesh = cm
-		cap.material_override = stone_mat
-		cap.position = Vector3(0.0, height - 0.18, 0.0)
-		if occludable:
-			cap.add_to_group("occludable")
-		body.add_child(cap)
-
 	return body
 
 
@@ -488,7 +559,7 @@ static func add_mine_track(
 		rm.size = Vector3(0.09, 0.08, length)
 		rail.mesh = rm
 		rail.material_override = rail_mat
-		rail.position = Vector3(sx, 0.05, 0.0)
+		rail.position = Vector3(float(sx), 0.05, 0.0)
 		root.add_child(rail)
 
 	var tie_count := maxi(int(length / 1.1), 2)
@@ -516,8 +587,16 @@ static func add_energy_gate(
 	root.position = center
 	parent.add_child(root)
 
+	var banner_path := (
+		"res://assets/models/kaykit_dungeon/banner_patternA_red.gltf.glb"
+		if gate_color.r > 0.8 and gate_color.g < 0.45
+		else "res://assets/models/kaykit_dungeon/banner_patternA_yellow.gltf.glb"
+	)
+
 	for sx in [-1.0, 1.0]:
-		add_ruin_pillar(root, Vector3(sx * (width * 0.5 + 0.5), 0.0, 0.0), 3.6, pillar_mat, false, false)
+		var px := float(sx) * (width * 0.5 + 0.5)
+		add_ruin_pillar(root, Vector3(px, 0.0, 0.0), 3.8, pillar_mat, float(sx) > 0.0, false)
+		spawn_model(root, banner_path, Vector3(px, 0.6, 0.72), 0.0, Vector3.ONE * 0.68, float(sx) > 0.0)
 
 	var barrier := StaticBody3D.new()
 	barrier.name = "Barrier"
@@ -532,11 +611,11 @@ static func add_energy_gate(
 	barrier.add_child(col)
 
 	var bmat := StandardMaterial3D.new()
-	bmat.albedo_color = Color(gate_color.r, gate_color.g, gate_color.b, 0.38)
+	bmat.albedo_color = Color(gate_color.r, gate_color.g, gate_color.b, 0.36)
 	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	bmat.emission_enabled = true
 	bmat.emission = gate_color
-	bmat.emission_energy_multiplier = 1.9
+	bmat.emission_energy_multiplier = 2.0
 
 	var veil := MeshInstance3D.new()
 	var vm := BoxMesh.new()
@@ -547,3 +626,40 @@ static func add_energy_gate(
 	barrier.add_child(veil)
 
 	return root
+
+
+static func add_hub_station_set(parent: Node3D, sid: String, pos: Vector3, yaw := 0.0) -> void:
+	var root := Node3D.new()
+	root.position = pos
+	root.rotation.y = yaw
+	parent.add_child(root)
+
+	match sid:
+		"guild":
+			spawn_model(root, "res://assets/models/kaykit_dungeon/banner_shield_blue.gltf.glb", Vector3(-1.3, 0.0, -0.5), 0.0, Vector3.ONE * 0.85)
+			spawn_model(root, "res://assets/models/kaykit_dungeon/banner_patternA_yellow.gltf.glb", Vector3(1.3, 0.0, -0.5), 0.0, Vector3.ONE * 0.85)
+			spawn_model(root, "res://assets/models/kaykit_dungeon/table_long_tablecloth_decorated_A.gltf.glb", Vector3(0.0, 0.0, 0.2), PI * 0.5, Vector3.ONE * 0.72)
+			var npc := spawn_model(root, "res://assets/models/kaykit_chars/Knight.glb", Vector3(0.0, 0.0, -0.85), 0.0, Vector3.ONE * 0.78)
+			if npc != null: _play_idle_anim(npc)
+		"smith":
+			spawn_model(root, "res://assets/models/kaykit_dungeon/sword_shield_gold.gltf.glb", Vector3(-1.1, 1.2, -0.4), 0.3, Vector3.ONE * 0.85)
+			spawn_model(root, "res://assets/models/kaykit_dungeon/table_medium_decorated_A.gltf.glb", Vector3(0.3, 0.0, 0.3), 0.0, Vector3.ONE * 0.78)
+			spawn_model(root, "res://assets/models/kaykit_dungeon/keg_decorated.gltf.glb", Vector3(-1.3, 0.0, 0.3), 0.4, Vector3.ONE * 0.68)
+			var npc := spawn_model(root, "res://assets/models/kaykit_chars/Barbarian.glb", Vector3(0.0, 0.0, -0.75), 0.0, Vector3.ONE * 0.80)
+			if npc != null: _play_idle_anim(npc)
+		"merchant":
+			spawn_model(root, "res://assets/models/kaykit_dungeon/shelf_large.gltf.glb", Vector3(0.0, 0.0, -1.1), 0.0, Vector3.ONE * 0.78)
+			spawn_model(root, "res://assets/models/kaykit_dungeon/table_medium_decorated_A.gltf.glb", Vector3(0.0, 0.0, 0.4), 0.0, Vector3.ONE * 0.78)
+			spawn_model(root, "res://assets/models/kaykit_dungeon/coin_stack_large.gltf.glb", Vector3(0.45, 0.78, 0.4), 0.2, Vector3.ONE * 0.75)
+			var npc := spawn_model(root, "res://assets/models/kaykit_chars/Mage.glb", Vector3(-0.35, 0.0, -0.55), 0.0, Vector3.ONE * 0.76)
+			if npc != null: _play_idle_anim(npc)
+		"tavern":
+			spawn_model(root, "res://assets/models/kaykit_dungeon/keg_decorated.gltf.glb", Vector3(-1.2, 0.0, -0.5), 0.0, Vector3.ONE * 0.78)
+			spawn_model(root, "res://assets/models/kaykit_dungeon/barrel_large_decorated.gltf.glb", Vector3(1.2, 0.0, -0.4), -0.4, Vector3.ONE * 0.78)
+			spawn_model(root, "res://assets/models/kaykit_dungeon/table_medium_decorated_A.gltf.glb", Vector3(0.0, 0.0, 0.35), 0.2, Vector3.ONE * 0.76)
+			var npc := spawn_model(root, "res://assets/models/kaykit_chars/Rogue.glb", Vector3(0.0, 0.0, -0.65), 0.0, Vector3.ONE * 0.76)
+			if npc != null: _play_idle_anim(npc)
+		"deploy":
+			spawn_model(root, "res://assets/models/kaykit_dungeon/wall_doorway.glb", Vector3(0.0, 0.0, 0.0), 0.0, Vector3.ONE * 0.85, true)
+			spawn_model(root, "res://assets/models/kaykit_dungeon/torch_lit.gltf.glb", Vector3(-1.45, 2.2, 0.4), 0.0, Vector3.ONE * 0.85, true)
+			spawn_model(root, "res://assets/models/kaykit_dungeon/torch_lit.gltf.glb", Vector3(1.45, 2.2, 0.4), 0.0, Vector3.ONE * 0.85, true)
