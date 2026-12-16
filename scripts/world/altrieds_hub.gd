@@ -1,0 +1,221 @@
+extends Node3D
+class_name AltriedsHub
+
+## Sunlit Altrieds concrete mountain-terrace ring hub (Year 0043 3A) under
+## Faelnor's huge silver-gray moon, featuring walkable NPC/Board stations.
+
+signal station_activated(station_id: String)
+
+var player: ArtificerController = null
+
+
+class HubStation extends Area3D:
+	var station_id := ""
+	var prompt_label := ""
+	var callback: Callable
+
+	func _ready() -> void:
+		collision_layer = 0
+		collision_mask = 2  # Player
+		monitoring = true
+		body_entered.connect(_on_enter)
+		body_exited.connect(_on_exit)
+
+	func _on_enter(body: Node3D) -> void:
+		if body is ArtificerController:
+			(body as ArtificerController).set_nearby_interactable(self, prompt_label)
+
+	func _on_exit(body: Node3D) -> void:
+		if body is ArtificerController:
+			(body as ArtificerController).set_nearby_interactable(null, "")
+
+	func interact(_player: ArtificerController) -> void:
+		if callback.is_valid():
+			callback.call(station_id)
+
+
+func build_hub(player_ref: ArtificerController) -> void:
+	player = player_ref
+	_setup_sky_and_moon()
+	_build_terrace_platform()
+	_build_stations()
+
+
+func _setup_sky_and_moon() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.28, 0.42, 0.62)  # Hopeful Third Age daylight sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.75, 0.80, 0.90)
+	env.ambient_light_energy = 0.82
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.glow_enabled = true
+	env.glow_intensity = 0.42
+
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_energy = 1.65
+	sun.shadow_enabled = true
+	sun.rotation_degrees = Vector3(-46.0, 32.0, 0.0)
+	add_child(sun)
+
+	# Faelnor's huge silver-gray moon (~5x Earth's moon) visible in upper sky
+	var moon := MeshInstance3D.new()
+	var sph := SphereMesh.new()
+	sph.radius = 7.5
+	sph.height = 15.0
+	moon.mesh = sph
+	var mmat := StandardMaterial3D.new()
+	mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mmat.albedo_color = Color(0.84, 0.86, 0.90)
+	moon.material_override = mmat
+	moon.position = Vector3(-38.0, 28.0, -48.0)
+	moon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(moon)
+
+
+func _build_terrace_platform() -> void:
+	var concrete_mat := StandardMaterial3D.new()
+	concrete_mat.albedo_color = Color(0.42, 0.43, 0.45)
+	concrete_mat.roughness = 0.86
+
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = Color(0.82, 0.66, 0.30)
+	trim_mat.metallic = 0.72
+	trim_mat.roughness = 0.36
+
+	var mountain_mat := StandardMaterial3D.new()
+	mountain_mat.albedo_color = Color(0.28, 0.26, 0.25)
+	mountain_mat.roughness = 0.92
+
+	# Main concrete ring terrace platform
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	add_child(body)
+
+	var col := CollisionShape3D.new()
+	var cyl_sh := CylinderShape3D.new()
+	cyl_sh.radius = 15.5
+	cyl_sh.height = 2.0
+	col.shape = cyl_sh
+	col.position = Vector3(0.0, -1.0, 0.0)
+	body.add_child(col)
+
+	var floor_mi := MeshInstance3D.new()
+	var fmesh := CylinderMesh.new()
+	fmesh.top_radius = 15.5
+	fmesh.bottom_radius = 14.5
+	fmesh.height = 1.6
+	fmesh.radial_segments = 48
+	floor_mi.mesh = fmesh
+	floor_mi.material_override = concrete_mat
+	floor_mi.position = Vector3(0.0, -0.8, 0.0)
+	body.add_child(floor_mi)
+
+	# Central golden auracite workshop inlay
+	var inlay := MeshInstance3D.new()
+	var imesh := CylinderMesh.new()
+	imesh.top_radius = 3.6
+	imesh.bottom_radius = 3.6
+	imesh.height = 0.04
+	inlay.mesh = imesh
+	inlay.material_override = trim_mat
+	inlay.position = Vector3(0.0, 0.01, 0.0)
+	body.add_child(inlay)
+
+	# Mountain cliff core rising along north edge (Altrieds exterior mountain slope)
+	var cliff := MeshInstance3D.new()
+	var cbox := BoxMesh.new()
+	cbox.size = Vector3(24.0, 14.0, 8.0)
+	cliff.mesh = cbox
+	cliff.material_override = mountain_mat
+	cliff.position = Vector3(0.0, 6.0, -17.0)
+	add_child(cliff)
+
+	# Boundary walls around platform rim (some occludable front pillars)
+	for i in 16:
+		var ang := TAU * float(i) / 16.0
+		var p := Vector3(cos(ang) * 14.8, 0.0, sin(ang) * 14.8)
+		var post := MeshInstance3D.new()
+		var pbox := BoxMesh.new()
+		pbox.size = Vector3(1.1, 2.6 if (i % 2 == 0) else 1.2, 1.1)
+		post.mesh = pbox
+		var pmat := StandardMaterial3D.new()
+		pmat.albedo_color = Color(0.46, 0.47, 0.50)
+		post.material_override = pmat
+		post.position = Vector3(p.x, pbox.size.y * 0.5, p.z)
+		if p.z > 4.0 or p.x > 4.0:
+			post.add_to_group("occludable")
+		add_child(post)
+
+		var wcol := CollisionShape3D.new()
+		var wb := BoxShape3D.new()
+		wb.size = Vector3(1.4, 3.0, 5.8)
+		wcol.shape = wb
+		wcol.position = Vector3(cos(ang) * 15.6, 1.5, sin(ang) * 15.6)
+		wcol.rotation.y = -ang
+		body.add_child(wcol)
+
+
+func _build_stations() -> void:
+	_add_station("guild", "Guild Board · Contract", Vector3(0.0, 0.0, -8.5), Color(0.95, 0.76, 0.28), "GUILD BOARD\nContract & Rank")
+	_add_station("smith", "Smith Torin · Rig & Fusion", Vector3(-7.2, 0.0, -2.5), Color(1.0, 0.48, 0.16), "SMITH TORIN\n10-Socket Rig & Upgrade")
+	_add_station("merchant", "Merchant Lira · Gear & Crystals", Vector3(7.2, 0.0, -2.5), Color(0.32, 0.84, 1.0), "MERCHANT LIRA\nBuy & Sell")
+	_add_station("tavern", "Tavern Bram · Dice Wager", Vector3(6.8, 0.0, 6.2), Color(0.55, 0.92, 0.56), "BRAM'S DICE\nRank D Tavern Wager")
+	_add_station("deploy", "Expedition Gate · Deploy to Quarry", Vector3(-6.8, 0.0, 6.2), Color(0.98, 0.82, 0.36), "EXPEDITION GATE\nDeploy to Quarry")
+
+
+func _add_station(sid: String, prompt: String, pos: Vector3, accent: Color, caption: String) -> void:
+	var st := HubStation.new()
+	st.station_id = sid
+	st.prompt_label = "Interact: " + prompt
+	st.position = pos
+	st.callback = func(id: String) -> void: station_activated.emit(id)
+	add_child(st)
+
+	var col := CollisionShape3D.new()
+	var sph := SphereShape3D.new()
+	sph.radius = 2.4
+	col.shape = sph
+	col.position = Vector3(0.0, 1.0, 0.0)
+	st.add_child(col)
+
+	# Pedestal / NPC silhouette
+	var pmat := StandardMaterial3D.new()
+	pmat.albedo_color = Color(0.24, 0.26, 0.32)
+	var ped := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.75
+	pm.bottom_radius = 0.85
+	pm.height = 1.05
+	ped.mesh = pm
+	ped.material_override = pmat
+	ped.position = Vector3(0.0, 0.52, 0.0)
+	st.add_child(ped)
+
+	var gmat := StandardMaterial3D.new()
+	gmat.albedo_color = accent
+	gmat.emission_enabled = true
+	gmat.emission = accent
+	gmat.emission_energy_multiplier = 2.2
+	var gem := MeshInstance3D.new()
+	var gm := SphereMesh.new()
+	gm.radius = 0.28
+	gm.height = 0.55
+	gem.mesh = gm
+	gem.material_override = gmat
+	gem.position = Vector3(0.0, 1.45, 0.0)
+	st.add_child(gem)
+
+	var lbl := Label3D.new()
+	lbl.text = caption
+	lbl.position = Vector3(0.0, 2.35, 0.0)
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.font_size = 38
+	lbl.modulate = accent
+	lbl.outline_size = 8
+	st.add_child(lbl)

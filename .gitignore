@@ -1,0 +1,8 @@
+# Godot 4 generated cache & exports
+.godot/
+*.apk
+*.aab
+*.keystore
+*.tmp
+.DS_Store
+screenshots/*.png.import
