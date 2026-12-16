@@ -225,6 +225,22 @@ func _run_screenshot_capture() -> void:
 	await RenderingServer.frame_post_draw
 	_save_shot(sdir + "/03_quarry_zone1_combat.png")
 
+	# Verify contextual melee dagger trigger when adjacent to a Zone 1 enemy
+	var first_enemy: Node3D = null
+	for child in _expedition_node.get_node("ExpeditionEnemies").get_children():
+		if child is EnemyBase and (child as EnemyBase).hp > 0.0:
+			first_enemy = child as Node3D
+			break
+	if first_enemy != null:
+		_player.global_position = first_enemy.global_position + Vector3(0.0, 0.0, 1.8)
+		_player.bow_cooldown = 0.0
+		_player.dagger_cooldown = 0.0
+		await get_tree().process_frame
+		if _player.has_enemy_in_melee_range() and _player.trigger_melee_dagger_attack() and _player.dagger_cooldown > 0.0:
+			_player.bow_cooldown = 0.0
+			if _player.trigger_melee_dagger_attack() and _player.bow_cooldown > 0.0:
+				print("MELEE_CONTEXT_DAGGER_OK")
+
 	# 4. Zone 2 Broken Terraces Traversal (Double Jump + High-Contrast Drop Shadow!)
 	_player.scripted_aim = Vector3.ZERO
 	_player.global_position = Vector3(0.0, 0.6, -18.5)

@@ -20,9 +20,8 @@ Or open in Godot Editor:
 |---|---|---|---|
 | Move | Left-Thumb Floating Joystick | Left Stick | `W A S D` / Arrows |
 | Aim | Drag Bow Button | Right Stick | Mouse Cursor (hold `LMB`) or Auto-Target |
-| Bow Attack | Tap / Hold **BOW** | `RT` / `X` (Square) | `LMB` / `J` |
+| Attack (Bow / Melee Dagger) | Tap / Hold **BOW** (auto-switches to **DAGGER** in melee range) | `RT` / `X` (Square) | `LMB` / `J` |
 | Jump / Double Jump / Wall Bounce | **JUMP** | `A` (Cross) | `Space` |
-| Dagger Defense | **DAGGER** (pulses on danger) | `B` (Circle) / `LB` | `E` / `RMB` |
 | Boots Traversal | **BOOTS** | `RB` | `Shift` |
 | Left Glove Spells (1–3) | **SKILL 1 / 2 / 3** | `Y`, `LT`, `D-Pad Right` / `L3` | `1`/`Q`, `2`, `3`/`C` |
 | Weapon Ultimate | **ULTIMATE** (top of arc) | `D-Pad Up` / `R3` | `R` |

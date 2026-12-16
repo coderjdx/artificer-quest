@@ -28,6 +28,7 @@ var _btn_rects: Dictionary = {}  # id -> {"center": Vector2, "radius": float, "t
 var _btn_fingers: Dictionary = {}  # finger_idx -> btn_id
 var _danger_pulse := 0.0
 var _melee_danger := false
+var _in_melee_range := false
 var _interact_available := false
 var _interact_label := ""
 
@@ -44,8 +45,7 @@ func _init_buttons() -> void:
 	var defs := [
 		["bow", "BOW", "DRAG / HOLD", Color(0.95, 0.76, 0.28), 54.0],
 		["jump", "JUMP", "2x / WALL", Color(0.55, 0.92, 0.72), 40.0],
-		["dagger", "DAGGER", "COUNTER", Color(0.38, 0.84, 1.0), 38.0],
-		["boots", "BOOTS", "TRAVERSE", Color(0.86, 0.70, 0.36), 36.0],
+		["boots", "BOOTS", "TRAVERSE", Color(0.86, 0.70, 0.36), 38.0],
 		["spell_1", "SKILL 1", "1 CELL", Color(0.45, 0.84, 1.0), 36.0],
 		["spell_2", "SKILL 2", "2 CELL", Color(0.32, 0.78, 1.0), 36.0],
 		["spell_3", "SKILL 3", "2 CELL", Color(0.48, 0.92, 0.58), 36.0],
@@ -76,14 +76,13 @@ func _layout_buttons() -> void:
 	# Right Thumb Arc around bottom-right corner
 	var bow_c := Vector2(sz.x - 128.0, sz.y - 128.0)
 	_btn_rects["bow"]["center"] = bow_c
-	_btn_rects["jump"]["center"] = bow_c + Vector2(-130.0, 12.0)
-	_btn_rects["dagger"]["center"] = bow_c + Vector2(-115.0, -92.0)
-	_btn_rects["boots"]["center"] = bow_c + Vector2(-18.0, -130.0)
-	_btn_rects["spell_1"]["center"] = bow_c + Vector2(-236.0, -28.0)
-	_btn_rects["spell_2"]["center"] = bow_c + Vector2(-206.0, -126.0)
-	_btn_rects["spell_3"]["center"] = bow_c + Vector2(-128.0, -198.0)
+	_btn_rects["jump"]["center"] = bow_c + Vector2(-128.0, 12.0)
+	_btn_rects["boots"]["center"] = bow_c + Vector2(-106.0, -96.0)
+	_btn_rects["spell_1"]["center"] = bow_c + Vector2(-228.0, -24.0)
+	_btn_rects["spell_2"]["center"] = bow_c + Vector2(-194.0, -124.0)
+	_btn_rects["spell_3"]["center"] = bow_c + Vector2(-110.0, -196.0)
 	# Center-Top of Arc: Weapon Ultimate
-	_btn_rects["ultimate"]["center"] = bow_c + Vector2(-16.0, -238.0)
+	_btn_rects["ultimate"]["center"] = bow_c + Vector2(-10.0, -214.0)
 	# Context Interact sits cleanly above Jump
 	_btn_rects["interact"]["center"] = Vector2(sz.x * 0.5, sz.y - 140.0)
 	queue_redraw()
@@ -91,7 +90,8 @@ func _layout_buttons() -> void:
 
 func set_melee_danger(on: bool) -> void:
 	_melee_danger = on
-	_btn_rects["dagger"]["highlight"] = on
+	_update_attack_button_visuals()
+	queue_redraw()
 
 
 func set_interact_prompt(prompt: String, available: bool) -> void:
@@ -105,8 +105,9 @@ func refresh_skill_labels() -> void:
 	if player == null:
 		return
 	var combat := player.combat_enabled
-	for k in ["bow", "dagger", "boots", "spell_1", "spell_2", "spell_3", "ultimate"]:
+	for k in ["bow", "boots", "spell_1", "spell_2", "spell_3", "ultimate"]:
 		_btn_rects[k]["visible"] = combat
+	_in_melee_range = combat and player.has_enemy_in_melee_range()
 
 	var ult := AuraciteDB.get_ultimate_info(GameState.sockets["bow_element"], GameState.sockets["bow_attack"])
 	_btn_rects["ultimate"]["title"] = String(ult["name"]).to_upper().substr(0, 14)
@@ -130,25 +131,43 @@ func refresh_skill_labels() -> void:
 	queue_redraw()
 
 
+func _update_attack_button_visuals() -> void:
+	if _in_melee_range:
+		_btn_rects["bow"]["title"] = "DAGGER"
+		_btn_rects["bow"]["col"] = Color(0.38, 0.86, 1.0)
+		_btn_rects["bow"]["highlight"] = true
+		if input_mode == "GAMEPAD":
+			_btn_rects["bow"]["sub"] = "COUNTER [RT/X]" if _melee_danger else "MELEE [RT/X]"
+		elif input_mode == "KEYBOARD":
+			_btn_rects["bow"]["sub"] = "COUNTER [LMB]" if _melee_danger else "MELEE [LMB/J]"
+		else:
+			_btn_rects["bow"]["sub"] = "COUNTER!" if _melee_danger else "MELEE TAP"
+	else:
+		_btn_rects["bow"]["title"] = "BOW"
+		_btn_rects["bow"]["col"] = Color(0.95, 0.76, 0.28)
+		_btn_rects["bow"]["highlight"] = _melee_danger
+		if input_mode == "GAMEPAD":
+			_btn_rects["bow"]["sub"] = "[RT / X]"
+		elif input_mode == "KEYBOARD":
+			_btn_rects["bow"]["sub"] = "[LMB / J]"
+		else:
+			_btn_rects["bow"]["sub"] = "DRAG / HOLD"
+
+
 func _apply_mode_glyphs() -> void:
+	_update_attack_button_visuals()
 	if input_mode == "GAMEPAD":
-		_btn_rects["bow"]["sub"] = "[RT / X]"
 		_btn_rects["jump"]["sub"] = "[A]"
-		_btn_rects["dagger"]["sub"] = "COUNTER [B]" if _melee_danger else "[B / LB]"
 		_btn_rects["boots"]["sub"] = "[RB]"
 		_btn_rects["interact"]["sub"] = "[A]"
 		_btn_rects["ultimate"]["sub"] = "READY [UP]" if (player and player.ultimate_charge >= 100.0) else "%d%% [UP]" % (int(player.ultimate_charge) if player else 0)
 	elif input_mode == "KEYBOARD":
-		_btn_rects["bow"]["sub"] = "[LMB / J]"
 		_btn_rects["jump"]["sub"] = "[SPACE]"
-		_btn_rects["dagger"]["sub"] = "COUNTER [E]" if _melee_danger else "[E / RMB]"
 		_btn_rects["boots"]["sub"] = "[SHIFT]"
 		_btn_rects["interact"]["sub"] = "[F]"
 		_btn_rects["ultimate"]["sub"] = "READY [R]" if (player and player.ultimate_charge >= 100.0) else "%d%% [R]" % (int(player.ultimate_charge) if player else 0)
 	else:
-		_btn_rects["bow"]["sub"] = "DRAG / HOLD"
 		_btn_rects["jump"]["sub"] = "2x / WALL"
-		_btn_rects["dagger"]["sub"] = "COUNTER!" if _melee_danger else "DEFENSE"
 		_btn_rects["boots"]["sub"] = "TRAVERSE"
 		_btn_rects["interact"]["sub"] = "TAP"
 		_btn_rects["ultimate"]["sub"] = "READY!" if (player and player.ultimate_charge >= 100.0) else "%d%%" % (int(player.ultimate_charge) if player else 0)
@@ -163,7 +182,12 @@ func _set_mode(m: String) -> void:
 
 
 func _process(delta: float) -> void:
-	if _melee_danger or (player != null and player.ultimate_charge >= 100.0):
+	var melee_now := (player != null and player.combat_enabled and player.has_enemy_in_melee_range())
+	if melee_now != _in_melee_range:
+		_in_melee_range = melee_now
+		_update_attack_button_visuals()
+		queue_redraw()
+	if _melee_danger or _in_melee_range or (player != null and player.ultimate_charge >= 100.0):
 		_danger_pulse += delta * 7.5
 		queue_redraw()
 	if _bow_finger != -1 and player != null:
@@ -205,6 +229,7 @@ func _input(event: InputEvent) -> void:
 		elif _joy_finger == 99 or _bow_finger == 99 or _btn_fingers.has(99):
 			_handle_pointer_up(99)
 			get_viewport().set_input_as_handled()
+		player.touch_ui_capturing_mouse = (_joy_finger == 99 or _bow_finger == 99 or _btn_fingers.has(99))
 	elif event is InputEventMouseMotion and (_joy_finger == 99 or _bow_finger == 99):
 		_handle_pointer_drag(99, (event as InputEventMouseMotion).position)
 
@@ -225,10 +250,13 @@ func _handle_pointer_down(idx: int, pos: Vector2) -> void:
 		_btn_fingers[idx] = hit_btn
 		_btn_rects[hit_btn]["active"] = true
 		if hit_btn == "bow":
-			_bow_finger = idx
-			_bow_origin = _btn_rects["bow"]["center"]
-			_bow_hold_time = 0.0
-			player.touch_aim_active = true
+			if player.has_enemy_in_melee_range():
+				player.trigger_melee_dagger_attack()
+			else:
+				_bow_finger = idx
+				_bow_origin = _btn_rects["bow"]["center"]
+				_bow_hold_time = 0.0
+				player.touch_aim_active = true
 		else:
 			_trigger_button_action(hit_btn)
 		queue_redraw()
@@ -290,8 +318,6 @@ func _trigger_button_action(bid: String) -> void:
 	match bid:
 		"jump":
 			player.try_jump()
-		"dagger":
-			player.trigger_dagger_defense()
 		"boots":
 			player.trigger_boot_skill()
 		"spell_1":

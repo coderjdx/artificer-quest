@@ -14,6 +14,7 @@ signal interact_prompt_changed(prompt_text: String, available: bool)
 signal died
 
 const GRAVITY := 24.5
+const MELEE_RANGE := 3.6
 
 var kit: CharacterKit = null
 var camera_rig: IsometricCamera = null
@@ -53,8 +54,11 @@ var _stone_dropping := false
 var touch_move_vec := Vector2.ZERO
 var touch_aim_vec := Vector2.ZERO
 var touch_aim_active := false
+var touch_ui_capturing_mouse := false
 var scripted_move := Vector3.ZERO
 var scripted_aim := Vector3.ZERO
+var _attack_held_prev := false
+var _attack_consumed_by_dagger := false
 
 # Rig & Animation
 var _model_pivot: Node3D = null
@@ -269,22 +273,32 @@ func _physics_process(delta: float) -> void:
 
 	# 5. Combat Actions (Keyboard / Gamepad / Mouse)
 	if combat_enabled:
-		if Input.is_action_pressed("bow_fire") or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-			if not is_charging_bow:
-				is_charging_bow = true
-				charge_hold_time = 0.0
-			charge_hold_time += delta
-			if bow_cooldown <= 0.0 and charge_hold_time >= 0.48:
-				fire_bow(true)
-		elif is_charging_bow:
-			var full_draw := charge_hold_time >= 0.36
+		var attack_held := Input.is_action_pressed("bow_fire") or (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not touch_ui_capturing_mouse)
+		var attack_just_pressed := attack_held and not _attack_held_prev
+		_attack_held_prev = attack_held
+
+		if attack_just_pressed and has_enemy_in_melee_range():
+			trigger_melee_dagger_attack()
+			_attack_consumed_by_dagger = true
 			is_charging_bow = false
 			charge_hold_time = 0.0
-			if bow_cooldown <= 0.0:
-				fire_bow(full_draw)
+		elif attack_held:
+			if not _attack_consumed_by_dagger:
+				if not is_charging_bow:
+					is_charging_bow = true
+					charge_hold_time = 0.0
+				charge_hold_time += delta
+				if bow_cooldown <= 0.0 and charge_hold_time >= 0.48:
+					fire_bow(true)
+		else:
+			_attack_consumed_by_dagger = false
+			if is_charging_bow:
+				var full_draw := charge_hold_time >= 0.36
+				is_charging_bow = false
+				charge_hold_time = 0.0
+				if bow_cooldown <= 0.0:
+					fire_bow(full_draw)
 
-		if Input.is_action_just_pressed("dagger_defense"):
-			trigger_dagger_defense()
 		if Input.is_action_just_pressed("boot_skill"):
 			trigger_boot_skill()
 		if Input.is_action_just_pressed("spell_1"):
@@ -458,6 +472,82 @@ func _on_projectile_hit_enemy(_enemy: Node3D, amt: float, _pos_dmg: float, elem:
 		stats_changed.emit()
 
 
+## Returns the nearest living enemy within horizontal MELEE_RANGE (and vertical overlap).
+func find_melee_enemy() -> Node3D:
+	var best: Node3D = null
+	var best_sq := MELEE_RANGE * MELEE_RANGE
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(e):
+			continue
+		var enemy := e as Node3D
+		if enemy is EnemyBase and (enemy as EnemyBase).hp <= 0.0:
+			continue
+		if absf(enemy.global_position.y - global_position.y) > 2.4:
+			continue
+		var diff := enemy.global_position - global_position
+		diff.y = 0.0
+		var d_sq := diff.length_squared()
+		if d_sq <= best_sq:
+			best_sq = d_sq
+			best = enemy
+	return best
+
+
+## Returns true if any living enemy is currently within dagger melee range.
+func has_enemy_in_melee_range() -> bool:
+	return find_melee_enemy() != null
+
+
+## Unified contextual melee entrypoint called when Attack is pressed near an enemy.
+func trigger_melee_dagger_attack() -> bool:
+	if not combat_enabled:
+		return false
+	var melee_target := find_melee_enemy()
+	if melee_target == null:
+		return false
+	var to_target := melee_target.global_position - global_position
+	to_target.y = 0.0
+	if to_target.length_squared() > 0.01:
+		_aim_dir = to_target.normalized()
+	if dagger_cooldown <= 0.0:
+		trigger_dagger_defense()
+	elif bow_cooldown <= 0.0:
+		_perform_quick_dagger_slash()
+	return true
+
+
+func _deal_dagger_aoe(dmg: float, posture: float, impulse_speed: float, elem: String, crit: bool) -> bool:
+	var hit_any := false
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(e):
+			continue
+		var enemy := e as Node3D
+		if enemy is EnemyBase and (enemy as EnemyBase).hp <= 0.0:
+			continue
+		if absf(enemy.global_position.y - global_position.y) > 2.4:
+			continue
+		var diff := enemy.global_position - global_position
+		diff.y = 0.0
+		if diff.length() <= MELEE_RANGE and enemy.has_method("take_damage"):
+			hit_any = true
+			var push_dir := diff.normalized() if diff.length_squared() > 0.001 else _aim_dir
+			enemy.take_damage(dmg, posture, push_dir * impulse_speed, elem, crit)
+	return hit_any
+
+
+func _perform_quick_dagger_slash() -> void:
+	bow_cooldown = 0.30
+	_dagger_anim_timer = 0.26
+	if _dagger_mesh:
+		_dagger_mesh.visible = true
+	sfx_requested.emit("parry")
+	_spawn_ring_vfx(Color(0.38, 0.86, 1.0), 2.4)
+	if _deal_dagger_aoe(GameState.get_dagger_attack(), 14.0, 4.5, "kinetic", false):
+		ether_cells = minf(float(max_ether_cells), ether_cells + 0.35)
+		ultimate_charge = minf(100.0, ultimate_charge + 6.0)
+	stats_changed.emit()
+
+
 func trigger_dagger_defense() -> void:
 	if not combat_enabled or dagger_cooldown > 0.0:
 		return
@@ -471,7 +561,8 @@ func trigger_dagger_defense() -> void:
 
 	match dag_cid:
 		"dag_gale_vault":
-			# Backflip away from aim direction while firing a 3-arrow spread
+			# Melee slash + backflip away from aim direction while firing a 3-arrow spread
+			_deal_dagger_aoe(GameState.get_dagger_attack() * 0.9, 18.0, 6.0, "kinetic", false)
 			_dash_vel = Vector3(-_aim_dir.x * 10.5, 0.0, -_aim_dir.z * 10.5)
 			_dash_timer = 0.24
 			velocity.y = 5.4
@@ -491,22 +582,14 @@ func trigger_dagger_defense() -> void:
 			# Melee parry shockwave that staggers close attackers & refunds +1 Ether Cell
 			invuln_timer = maxf(invuln_timer, 0.38)
 			sfx_requested.emit("parry")
-			var hit_any := false
-			for e in get_tree().get_nodes_in_group("enemies"):
-				if not is_instance_valid(e):
-					continue
-				var enemy := e as Node3D
-				var diff := enemy.global_position - global_position
-				diff.y = 0.0
-				if diff.length() <= 3.6 and enemy.has_method("take_damage"):
-					hit_any = true
-					enemy.take_damage(GameState.get_dagger_attack() * 1.4, 34.0, diff.normalized() * 8.0, "storm", true)
-			if hit_any:
+			_spawn_ring_vfx(Color(0.38, 0.86, 1.0), 3.4)
+			if _deal_dagger_aoe(GameState.get_dagger_attack() * 1.4, 34.0, 8.0, "storm", true):
 				ether_cells = minf(float(max_ether_cells), ether_cells + 1.0 + siphon_bonus)
 				ultimate_charge = minf(100.0, ultimate_charge + 12.0)
 
 		"dag_stone_ward":
-			# Kinetic shield absorbing next hit & converting into Conduit Heat
+			# Melee slash + kinetic shield absorbing next hit & converting into Conduit Heat
+			_deal_dagger_aoe(GameState.get_dagger_attack() * 0.9, 18.0, 5.5, "kinetic", false)
 			shield_timer = 1.6
 			invuln_timer = maxf(invuln_timer, 0.25)
 			sfx_requested.emit("stone")
